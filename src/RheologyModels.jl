@@ -28,6 +28,8 @@ import ..RheologyCalculator: series_state_functions, parallel_state_functions, c
 
 # used by the tensor helpers
 import ..RheologyCalculator: second_invariant
+# used by the plastic yield switch
+import ..RheologyCalculator: primal
 
 # Basic viscous/elastic/plastic building blocks, one struct per file, grouped by
 # category (and, where the literature draws a clear line, by sub-family).
@@ -58,6 +60,14 @@ include("rheology/elastic/incompressible_elasticity.jl")
 # open cone yield surface, with cap/smoothed-corner variants) vs critical-state
 # family (M/N + tensile/compaction pressure parametrization; closed elliptical
 # yield surface, e.g. Cam-Clay and its extensions).
+
+# Every plastic element yields iff F ≥ 0 or λ > 0: the Kuhn-Tucker pair λ ≥ 0, F ≤ 0, λF = 0.
+# A root that roundoff leaves a few ulps inside the yield surface still has λ > 0, so it stays
+# on the plastic branch and the Jacobian there carries the plastic tangent. The test reads
+# primal values: ForwardDiff orders a Dual with a zero value by its partials, so `λ > 0`
+# on a Dual at λ = 0 would put the Jacobian on the plastic branch and the residual not.
+@inline is_yielding(F, λ) = (primal(F) >= 0) | (primal(λ) > 0)
+
 include("rheology/plastic/cap_plasticity.jl")
 include("rheology/plastic/frictional/Drucker_Prager.jl")
 include("rheology/plastic/frictional/Drucker_Prager_cap.jl")
