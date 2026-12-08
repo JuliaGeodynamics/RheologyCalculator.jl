@@ -368,6 +368,8 @@ end
     maptuple((v, k) -> _extract_local_kwargs(v, k, keys_hist, n), vals_args, keys_args)
 
 @inline _extract_local_kwargs(vals_args::Tuple, name, keys_hist, n) = ismember(name, keys_hist) ? vals_args[n] : vals_args[1]
+# An empty history field (e.g. `τ0 = ()` without springs) is passed through to elements that do not claim it.
+@inline _extract_local_kwargs(vals_args::Tuple{}, name, keys_hist, n) = ismember(name, keys_hist) ? vals_args[n] : vals_args
 
 @inline _extract_local_kwargs(vals_args, ::Any, ::Any, ::Any) = vals_args
 

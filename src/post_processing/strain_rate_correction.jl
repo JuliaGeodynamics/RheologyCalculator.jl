@@ -11,7 +11,7 @@ symmetric deviatoric tensor stored in Voigt-like component order.
 @inline second_invariant(xx, yy, zz, yz, xz, xy) = _invariant_sqrt(0.5 * (xx^2 + yy^2 + zz^2) + xy^2 + yz^2 + xz^2)
 
 # Avoid the undefined derivative of √s at s = 0 by defining the AD derivative there as zero.
-@inline _invariant_sqrt(s) = iszero(s) ? zero(s) : √s
+@inline _invariant_sqrt(s) = safe_sqrt(s)
 # Convenience wrappers: accept either a bare scalar or a Voigt-ordered NTuple.
 @inline second_invariant_value(a::Number) = second_invariant(a)
 # ForwardDiff may produce heterogeneous tuples of Dual and scalar values.
@@ -237,7 +237,7 @@ end
 # backward-Euler law ε_s = (τ - τ0) / (2 G dt) moves the backstress term to the
 # applied side, so the series sees the strain rate ε + τ0 / (2 G dt).
 @inline function effective_strain_rate_correction(::Val{true}, c::AbstractRheology, ε, τ0, others, I)
-    η = compute_viscosity(c, merge((; ε), others))
+    η = compute_viscosity_series(c, merge((; ε), others))
     correction = @. τ0 / (2 * η)
     return correction
 end
@@ -571,10 +571,13 @@ end
 end
 
 @inline _element_viscosity(fn::F, r, args, s, n) where {F} = _element_viscosity(Val(_uses_secant(r)), fn, r, args, s, n)
-@inline _element_viscosity(::Val{false}, ::F, r, args, s, n) where {F} = compute_viscosity_series(r, args)
+# A direct element of a block adds its stress; an element of a sub-branch its
+# strain rate, so the latter uses the series viscosity.
+@inline _element_viscosity(::Val{false}, ::typeof(compute_stress), r, args, s, n) = compute_viscosity(r, args)
+@inline _element_viscosity(::Val{false}, ::typeof(compute_strain_rate), r, args, s, n) = compute_viscosity_series(r, args)
 @inline _element_viscosity(::Val{true}, fn::F, r, args, s, n) where {F} = _secant_viscosity(fn, r, args, s, n)
 
-@inline _direct_viscosities(leafs, args, ::Nothing) = maptuple(l -> compute_viscosity_series(l, args), leafs)
+@inline _direct_viscosities(leafs, args, ::Nothing) = maptuple(l -> compute_viscosity(l, args), leafs)
 @inline _direct_viscosities(leafs, args, phys) =
     maptuple((l, n) -> _element_viscosity(compute_stress, l, args, phys.e, n), leafs, phys.el[1])
 
@@ -659,7 +662,7 @@ with literal indices.
             el_count += 1
             push!(
                 stmts,
-                :($(S[j]) = $(S[j]) .+ (ηM[$j] / compute_viscosity(subs[$j].leafs[$pos], args)) .* τ0[el_idx_start + $el_count])
+                :($(S[j]) = $(S[j]) .+ (ηM[$j] / compute_viscosity_series(subs[$j].leafs[$pos], args)) .* τ0[el_idx_start + $el_count])
             )
         end
         push!(stmts, :(W = W .+ $(S[j])))
