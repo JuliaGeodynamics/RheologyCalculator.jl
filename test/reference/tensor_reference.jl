@@ -16,9 +16,13 @@
 # Every other element is coaxial with its argument: the scalar law evaluated at
 # the second invariant, scaled onto the tensor direction.
 #
+# A series `DruckerPrager` element with ψ = 0 and η_vp > 0 is the Duvaut-Lions
+# law ε_pl = λ/2 τ/‖τ‖ with λ = max(F(‖τ‖, P), 0)/η_vp, at a fixed pressure `P`.
+#
 # Supported topologies: a `SeriesModel` whose branches are `ParallelModel`s,
 # whose branches are `SeriesModel`s of leaf elements only. Viscous and elastic
-# elements only. Anything else throws.
+# elements anywhere; such a Drucker-Prager element in the outer series or in a
+# sub-branch. Anything else throws.
 #
 # Tensors are tuples in Voigt order: `(xx, yy, xy)` in 2D, `(xx, yy, zz, yz,
 # xz, xy)` in 3D, or a 1-tuple for a signed scalar strain rate.
@@ -31,6 +35,7 @@ using ForwardDiff, LinearAlgebra
 using RheologyCalculator
 using RheologyCalculator: AbstractElasticity, AbstractViscosity,
     SeriesModel, ParallelModel, compute_strain_rate, compute_stress, second_invariant
+using RheologyCalculator.RheologyModels: DruckerPrager
 
 export ReferenceModel, reference_step, initial_guess, tensor_invariant
 
@@ -54,7 +59,7 @@ function ReferenceModel(c::SeriesModel)
     subbranches = Vector{Vector{Any}}[]
     for b in c.branches
         b isa ParallelModel || error("reference: outer branches must be ParallelModel, got $(typeof(b))")
-        push!(blocks, _checked_leafs(b.leafs))
+        push!(blocks, _checked_leafs(b.leafs; plastic = false))
         subs = Vector{Any}[]
         for j in b.branches
             j isa SeriesModel || error("reference: block branches must be SeriesModel, got $(typeof(j))")
@@ -66,10 +71,15 @@ function ReferenceModel(c::SeriesModel)
     return ReferenceModel(_checked_leafs(c.leafs), blocks, subbranches)
 end
 
-function _checked_leafs(leafs)
+function _checked_leafs(leafs; plastic = true)
     for r in leafs
-        r isa Union{AbstractElasticity, AbstractViscosity} ||
-            error("reference: unsupported element $(typeof(r))")
+        if r isa DruckerPrager
+            plastic || error("reference: a Drucker-Prager element must sit in a series")
+            iszero(r.sinψ) && r.η_vp > 0 || error("reference: Drucker-Prager needs ψ = 0 and η_vp > 0")
+        else
+            r isa Union{AbstractElasticity, AbstractViscosity} ||
+                error("reference: unsupported element $(typeof(r))")
+        end
     end
     return collect(Any, leafs)
 end
@@ -93,9 +103,18 @@ function _direction_ratio(s, what)
     return s
 end
 
+# Pressure seen by Drucker-Prager elements.
+const PRESSURE = Ref(0.0)
+
 # Strain rate of a series element at stress tensor τ.
 series_strain_rate(r::AbstractElasticity, τ, τᵒ, dt) =
     _scale(compute_strain_rate(r; τ = one(eltype(τ)), dt), _sub(τ, τᵒ))
+function series_strain_rate(r::DruckerPrager, τ, τᵒ, dt)
+    s = tensor_invariant(τ)
+    λ = max(s - PRESSURE[] * r.sinϕ - r.C * r.cosϕ, 0) / r.η_vp
+    iszero(λ) && return _scale(zero(eltype(τ)), τ)
+    return _scale(λ / (2s), τ)
+end
 function series_strain_rate(r, τ, τᵒ, dt)
     s = _direction_ratio(tensor_invariant(τ), "stress")
     return _scale(compute_strain_rate(r; τ = s, dt) / s, τ)
@@ -163,14 +182,15 @@ function residual(m::ReferenceModel, y, ε, hist, dt, τc, εc)
 end
 
 """
-    reference_step(m, ε, hist, dt; guess, τc, εc) -> (τ, springs, y)
+    reference_step(m, ε, hist, dt; guess, τc, εc, P = 0) -> (τ, springs, y)
 
 Solve one step for strain-rate tensor `ε` and spring history `hist` (one tensor
 per spring). Returns the outer stress tensor, the updated spring tensors in
 `global_eltype_numbering` order, and the scaled unknown vector (reusable as the
 next `guess`). Throws if Newton does not converge.
 """
-function reference_step(m::ReferenceModel, ε::NTuple{nc}, hist, dt; guess, τc, εc) where {nc}
+function reference_step(m::ReferenceModel, ε::NTuple{nc}, hist, dt; guess, τc, εc, P = 0.0) where {nc}
+    PRESSURE[] = P
     length(hist) == n_springs(m) || error("reference: expected $(n_springs(m)) spring tensors, got $(length(hist))")
     f(y) = residual(m, y, ε, hist, dt, τc, εc)
     y = collect(float.(guess))

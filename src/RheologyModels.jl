@@ -30,6 +30,9 @@ import ..RheologyCalculator: series_state_functions, parallel_state_functions, c
 # used by the tensor helpers
 import ..RheologyCalculator: second_invariant, _has_block_springs
 
+# plastic elements in sub-branches of blocks that carry elastic history
+import ..RheologyCalculator: _supports_history_subbranch, _duvaut_lions_strain_rate
+
 # Basic viscous/elastic/plastic building blocks, one struct per file, grouped by
 # category (and, where the literature draws a clear line, by sub-family).
 # Advanced / application-specific models (built from these blocks) sit alongside

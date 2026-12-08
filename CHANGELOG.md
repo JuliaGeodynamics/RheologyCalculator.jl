@@ -38,6 +38,10 @@
   (stress for Drucker-Prager, stress² or stress⁴ for the critical-state models)
   and on the stress scale. In a non-dimensional or small-stress model, an element below
   yield could previously flow with a negative plastic multiplier.
+- A series `DruckerPrager` element has plastic strain rate `λ/2`. In a model
+  that also holds a `ParallelModel`, it was `(λ - ε_b)/2`, with `ε_b` the
+  strain-rate unknown of a parallel block, so stress and `λ` were wrong
+  (for example a Burgers model with a Drucker-Prager element).
 - `DruckerPrager` yields on `|τ|` and its plastic strain rate takes the sign of
   `τ`, so a negative scalar `ε` yields like a positive one. Previously it never
   yielded under a negative scalar `ε`. `DruckerPragerCap` and `Golchin`
@@ -55,6 +59,12 @@
 
 ### Added
 
+- A non-dilatant `DruckerPrager` element with `η_vp > 0` may sit in a series
+  sub-branch of a `ParallelModel` that carries elastic history (for example
+  `P(η, S(DruckerPrager, G))`). Its yield condition reads the physical
+  sub-branch stress through the `:τII_subbranch` closure unknown. A plastic
+  element directly in such a block, or another plastic law in its sub-branch,
+  still throws.
 - `elastic_stress_history(c, x, ε, τ0, others)`: dimension-agnostic history
   update, one tensor (or signed scalar) per spring.
 - `compute_stress_elastic(c, x, ε, others)`: invariants of the recovered spring

@@ -354,19 +354,41 @@ would be left out of η_KV and of the backstress weights.
 
 Throw at specialization time when a branch that carries elastic history has such
 a nested composite, whether or not the nested composite is itself elastic, or
-holds a plastic element: the plastic local equations see the history-free
-block strain rate and stress, so the yield condition would ignore the
-backstresses. Branches without elastic elements take no correction and are not
-restricted.
+holds a plastic element directly, or a plastic element in a sub-branch for
+which `_supports_history_subbranch` does not hold. Branches without elastic
+elements take no correction and are not restricted.
 """
+# A block that carries elastic history is solved for its strain rate shifted by the
+# spring history W_b, as one scalar equation along the stress direction. A plastic
+# element placed directly in the block flows along the physical strain rate, which
+# is not parallel to the stress when W_b ≠ 0, and its stress-to-rate ratio is
+# infinite below yield; at τ_II = 0 with W_b ≠ 0 the block equation is singular.
+@noinline function _throw_direct_plastic(::Type{T}) where {T}
+    return error(
+        "elastic strain-rate correction: the plastic element $(nameof(T)) sits directly in a " *
+            "ParallelModel that also holds an elastic element. This layout is not supported: " *
+            "the block is solved for a strain rate shifted by the elastic stress history, and a " *
+            "plastic element in it would yield on the shifted values instead of the physical ones. " *
+            "Below yield it would also lock the block, so its springs would never load.\n" *
+            "Place the plastic element in series with the elements it should act on instead:\n" *
+            "  - in a SeriesModel sub-branch of the block, e.g. ParallelModel(η, SeriesModel(plastic, G)) " *
+            "(a non-dilatant DruckerPrager with η_vp > 0), or\n" *
+            "  - in the outer SeriesModel, e.g. SeriesModel(plastic, ParallelModel(η, G))."
+    )
+end
+
 function _assert_kv_nesting_supported(::Type{ParallelModel{L, B}}) where {L, B}
     _type_has_elastic(ParallelModel{L, B}) || return nothing
-    plastic = findfirst(T -> T <: AbstractPlasticity, [L.parameters..., (T for S in B.parameters for T in S.parameters[1].parameters)...])
-    plastic === nothing || error(
-        "elastic strain-rate correction: a ParallelModel that carries elastic history holds a " *
-            "plastic element. Plastic elements are not supported in a ParallelModel with a spring; " *
-            "place the plastic element in the outer SeriesModel or in a block without springs."
-    )
+    for T in L.parameters
+        T <: AbstractPlasticity && _throw_direct_plastic(T)
+    end
+    for S in B.parameters, T in S.parameters[1].parameters
+        T <: AbstractPlasticity && !_supports_history_subbranch(T) && error(
+            "elastic strain-rate correction: $T is not supported in a sub-branch of a " *
+                "ParallelModel that carries elastic history; only a non-dilatant DruckerPrager is. " *
+                "Place it in the outer SeriesModel or in a block without springs."
+        )
+    end
     for S in B.parameters
         sub_branches = S.parameters[2]  # SeriesModel sub-branch's own `branches` field type
         isempty(sub_branches.parameters) || error(
@@ -532,7 +554,18 @@ Maxwell formula `η_v * G * dt / (η_v + G * dt)`.
     inv(foldtuple(+, false, l -> inv(compute_viscosity_series(l, args)), leafs))
 
 @inline _η_eff_maxwell(leafs::NTuple{N, AbstractRheology}, args, t, el) where {N} =
-    inv(foldtuple(+, false, inv, maptuple((l, n) -> _element_viscosity(compute_strain_rate, l, args, t, n), leafs, el)))
+    inv(foldtuple(+, false, identity, maptuple((l, n) -> _element_fluidity(l, args, t, n), leafs, el)))
+
+# Inverse secant viscosity of element `r` of a sub-branch at physical stress `t`.
+# A plastic element is rigid below yield, so it is written as a fluidity,
+# `2 ε_pl(t) / t`, which is zero there.
+@inline _element_fluidity(r, args, t, n) = _element_fluidity(Val(_uses_secant(r) && r isa AbstractPlasticity), r, args, t, n)
+@inline _element_fluidity(::Val{false}, r, args, t, n) = inv(_element_viscosity(compute_strain_rate, r, args, t, n))
+@inline function _element_fluidity(::Val{true}, r, args, t, n)
+    s = abs(t)
+    local_args = extract_local_kwargs(args, history_kwargs(r), n)
+    return 2 * _duvaut_lions_strain_rate(r, s, local_args) * safe_inv(s)
+end
 
 # -----------------------------------------------------------------------
 # Element viscosities of a block carrying elastic history

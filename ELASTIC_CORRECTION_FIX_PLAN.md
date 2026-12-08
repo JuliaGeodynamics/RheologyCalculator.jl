@@ -1,6 +1,8 @@
 # Plan: fixing the elastic strain-rate correction
 
-Delivered as **one PR**.
+Delivered as **one PR** (branch `adm/fix_corr`).
+
+**Status:** Steps 1–8 done; benchmarked against `main` (see Risks).
 
 References:
 
@@ -163,7 +165,7 @@ Notes found during Step 4:
 
 - [x] `initial_guess_x` evaluated a power law at a negative scalar ε (`DomainError`), independent of closures. Fixed: element laws at |τ|, |ε|, deviatoric estimates signed by scalar ε (`test_initial_guess.jl`).
 - `component_partition` / `dissipation_partition` run on closure models but read shifted unknowns (S23, Step 5).
-- No benchmark taken. Models without state-dependent elements in history blocks keep their layout; their residual gains only a no-op closure pass.
+- Models without state-dependent elements in history blocks keep their layout; their residual gains only a no-op closure pass (measured: see Risks).
 
 ## Step 5: Recovery, history update, tangents (S6, S7, S23)
 
@@ -171,7 +173,7 @@ Notes found during Step 4:
   - The coaxial overload `(c, τII, ε, τ0, others)` throws for models with springs in blocks.
 - [x] **`compute_stress_elastic`:**
   - new `compute_stress_elastic(c, x, ε, others)`: invariants of the §1.5 tensors (signed for scalar ε);
-  - `(c, x, others)` is unchanged for models without springs in blocks; with springs in blocks it is exact for a **scalar** `τ0` (direction 1) and throws for a tensor `τ0`, pointing to the ε method (Q2: narrower break than planned);
+  - `(c, x, others)` is unchanged for models without springs in blocks; with springs in blocks it is exact for a **scalar** `τ0` (direction 1) and throws for a tensor `τ0`, pointing to the ε method (Q2);
   - removed `_branch_elastic_stress`, `_branch_elastic_info`, `_kv_corrections_elastic_stress`.
 - [x] **S23:** `component_partition` (hence `dissipation_partition`) evaluates block elements on `physical_solution(c, x, vars.ε, others)`: block entries → ‖ε̇_b‖, sub-branch entries → ‖τ_j‖. Sub-branch equation indices come from `branch_equation_indices`, shared with equation generation. Reference comparison for KV, PL_direct, PL_subbranch. `inspect` reads no unknowns. Elastic partition entries remain history-free state-function values (documented).
 - [x] **Tangents** (§1.6): `tangent_tensor` already chained through **n** (Step 3) and differentiates the full residual, closures included. Tested `tangent_tensor` and `tangent` against central differences of `solve` for non-coaxial KV, PL_direct and PL_subbranch (rtol 1e-5).
@@ -188,6 +190,66 @@ Exit: met. All Step 1 cases pass for τ and every spring tensor at every step (n
 - [x] `CHANGELOG.md` created (Unreleased).
 - [x] Audit notes: §4 updated, §5 status per ID.
 
+## Step 7: Follow-up fixes and formal verification
+
+- [x] **Bulk elements in aggregates.** `BulkElasticity` and `BulkViscosity`
+  have no deviatoric strain rate: `compute_viscosity_series` returns `Inf`
+  (rigid in series). `_element_viscosity` uses `compute_viscosity` for direct
+  block elements and `compute_viscosity_series` for sub-branch elements; the
+  outer spring correction and the η* weights use `compute_viscosity_series`.
+  With `τ0` supplied, a bulk element in the outer series or in a sub-branch
+  gave `NaN` or threw on a zero Kelvin-Voigt viscosity. Regression:
+  "bulk elements leave the deviatoric response unchanged" in
+  `test_formal_correspondence.jl`.
+- [x] **Empty history.** A composite without springs accepts `τ0 = ()`;
+  `_extract_local_kwargs` passes the empty tuple through to elements that do
+  not use it.
+- [x] **Nested AD at E = 0.** The second invariant has a finite zero Hessian
+  at a zero tensor under nested `ForwardDiff`
+  (`test_zero_strain_rate_derivative.jl`).
+- [x] **Lean specification of §1.2–1.4.** `formal/Rheology/History.lean` and
+  `Closure.lean` prove the reduction `τ = τ_II E/E_II`, the explicit **H**
+  formula, the shifted unknowns, the closure residuals for one
+  state-dependent element per member, and that a yield condition on the
+  shifted stress is wrong in a history-bearing block (`member_shift_eq_iff`).
+  Exact fixtures (`formal/fixtures/tensor_networks.tsv`) check **H**, τ_II,
+  the stress direction and every spring tensor for the linear topologies.
+  Details: `LEAN_FORMALIZATION_PLAN.md`, Step 5. Existence of a root for
+  nonlinear closures is not proved.
+
+## Step 8: Plastic elements in sub-branches of history-bearing blocks
+
+- [x] Reference solver: a series `DruckerPrager` (ψ = 0, η_vp > 0) is the
+  Duvaut-Lions law ε_pl = max(F(‖τ‖), 0)/(2η_vp) τ/‖τ‖, in the outer series
+  or a sub-branch.
+- [x] A sub-branch with a non-dilatant `DruckerPrager` gets a `t_j` closure
+  (`_uses_secant` holds for plastic laws with `_supports_history_subbranch`).
+  The λ equation of the sub-branch receives the sub-branch closure and is
+  evaluated at τ = |t_j| (`_local_closure`, `_evaluate_leaf` for
+  `compute_lambda`). Its strain-rate contribution is the generic secant
+  rescale (λ/2) x̃_j/t_j.
+- [x] Block coefficients: η_M,j is assembled from fluidities. The plastic
+  fluidity is 2 ε_pl(t_j)/t_j = F(t_j, P)/(η_vp t_j), zero below yield, so a
+  rigid element needs no infinite viscosity (`_element_fluidity`,
+  `_duvaut_lions_strain_rate`).
+- [x] Guard: a direct plastic element, a dilatant or cap plastic element in a
+  sub-branch, η_vp = 0, or a pressure-dependent element without `P` in
+  `others` throws.
+- [x] Tests: `DP_subbranch`, `DP_maxwell_arm` and `DP_outer` against the
+  reference for all six load cases (τ and every spring, rtol 1e-9; measured
+  ≲ 4e-13). The elements yield after an elastic phase. Partition entries are
+  physical (t_j, λ/2). Solve, residual and history update are allocation-free
+  and inferred. Guard messages are tested in `test_simplification_plan.jl`.
+- Direct plastic elements remain unsupported. With W_b ≠ 0 and τ_II = 0 the
+  shifted block equation carries no information about the block coefficient
+  `a_b = e_b/M_b`. Supporting them needs a block equation in physical
+  invariants, with closures e_b and M_b = ‖τ − W_b‖ and the plastic unknowns
+  held as physical values.
+- Found while testing: a series `DruckerPrager` forwarded `kwargs` to
+  `compute_plastic_strain_rate`, so a block strain-rate unknown `ε` elsewhere
+  in the model entered its rate as (λ − ε_b)/2. Fixed, with analytic
+  regressions in `test_analytical_regressions.jl`.
+
 ---
 
 ## Decisions
@@ -195,14 +257,15 @@ Exit: met. All Step 1 cases pass for τ and every spring tensor at every step (n
 | ID | Decision |
 |---|---|
 | Q1 | Nonlinear elements in history-bearing blocks are **supported exactly** (Step 4) |
-| Q2 | New `compute_stress_elastic(c, x, ε, others)`; the old method keeps working for outer-series springs only (pending confirmation) |
+| Q2 | New `compute_stress_elastic(c, x, ε, others)`; `(c, x, others)` stays, exact except for springs in blocks with a tensor history, where it throws and names the `ε` form (confirmed) |
 | Q3 | `viscosity_depends_on_state` exported, default `true` |
 | Q4 | One PR |
-| **Open** | Plastic elements in history-bearing blocks: exact support if the Step 4 investigation finds a formulation, otherwise to be decided |
+| Q5 | Plastic elements in sub-branches of history-bearing blocks: supported for a non-dilatant `DruckerPrager` with η_vp > 0 (Step 8) |
+| Q6 | Direct plastic elements in history-bearing blocks stay **rejected**: the error names the element and points to the sub-branch and outer-series layouts (`_throw_direct_plastic`); see Step 8 for what support would need |
 
 ## Risks
 
 - **x-layout change** for nonlinear history-bearing blocks (new unknowns). This is breaking for users who index `x` by position in those models; the other models keep their layout.
-- **Newton robustness** with the extra closure unknowns and near E = 0 (reversal). Watch iteration counts in the reversal tests.
-- **Cost:** tensor ε in every residual evaluation, plus the extra unknowns where needed. Benchmark Burgers and a nonlinear KV case before and after.
+- **Newton robustness** with the extra closure unknowns and near E = 0 (reversal). The reversal and from-rest tests converge; iteration counts are not tracked.
+- **Cost:** tensor ε in every residual evaluation, plus the extra unknowns where needed. Measured against `main` 97698df with the local, git-ignored `benchmark/` harness (scalar ε, incompressible springs, BenchmarkTools medians): no new allocations, same iterations; Burgers residual +4 ns with solve not slower; Drucker-Prager residual +8 ns and solve +10% from the relative yield band; a power-law Kelvin-Voigt block, rejected by `main`, solves in about 3 µs.
 - **Wrong `false` trait** on a user nonlinear law gives silently wrong results; the docstring must be explicit.

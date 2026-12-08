@@ -104,3 +104,28 @@ end
 @inline compute_pressure(r::DruckerPrager; P_pl = 0, kwargs...) = P_pl
 
 @inline compute_viscosity(r::DruckerPrager; kwargs...) = Inf
+
+# In a sub-branch of a block that carries elastic history, a non-dilatant
+# element enters the block coefficients through its Duvaut-Lions strain rate,
+# λ/2 = F/(2 η_vp), at the physical sub-branch stress.
+@inline _supports_history_subbranch(::Type{<:DruckerPrager{T, false}}) where {T} = true
+
+@inline function _duvaut_lions_strain_rate(r::DruckerPrager, τ, args)
+    iszero(r.η_vp) && _throw_rate_independent_history()
+    P = hasfield(typeof(args), :P) ? args.P : (iszero(r.sinϕ) ? zero(τ) : _throw_history_pressure())
+    return compute_F(r, τ, P) / (2 * r.η_vp)
+end
+
+@noinline _throw_rate_independent_history() = throw(
+    ArgumentError(
+        "a DruckerPrager element in a sub-branch of a ParallelModel that carries elastic " *
+            "history needs η_vp > 0"
+    )
+)
+
+@noinline _throw_history_pressure() = throw(
+    ArgumentError(
+        "a pressure-dependent DruckerPrager element in a sub-branch of a ParallelModel that " *
+            "carries elastic history needs the pressure `P` in `others`"
+    )
+)

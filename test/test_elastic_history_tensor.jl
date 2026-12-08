@@ -45,6 +45,14 @@ module ElasticHistoryCases
         PL_outer = SeriesModel(PL, ParallelModel(η₂, G₁)),
     )
 
+    # Yields at τ_II = C mid-run; ε_pl = (τ_II - C)/(2η_vp) ~ εII above yield.
+    const DP = DruckerPrager(3.0e6, 0.0, 0.0, 2.0e20)
+    const plastic_topologies = (
+        DP_subbranch = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(DP, G₁))),
+        DP_maxwell_arm = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(η₃, DP, G₁))),
+        DP_outer = SeriesModel(DP, η₁, ParallelModel(η₂, G₁)),
+    )
+
     const pure_shear_2D = (1.0, -1.0, 0.0)
     const simple_shear_2D = (0.0, 0.0, 1.0)
     const dir_a_3D = (1.0, -0.4, -0.6, 0.3, 0.2, 0.5)
@@ -160,7 +168,7 @@ end
 
 @testset "elastic history vs full-tensor reference" begin
     C = ElasticHistoryCases
-    for (tn, c) in pairs(merge(C.linear_topologies, C.nonlinear_topologies)), (ln, load) in pairs(C.load_cases)
+    for (tn, c) in pairs(merge(C.linear_topologies, C.nonlinear_topologies, C.plastic_topologies)), (ln, load) in pairs(C.load_cases)
         @testset "$tn / $ln" begin
             fed = compare_histories(c, load; feed = :reference)
             own = compare_histories(c, load; feed = :package)
@@ -182,6 +190,9 @@ end
     @test x_keys(C.nonlinear_topologies.PL_outer) == (:τ, :ε)
     c_both = SeriesModel(C.η₁, ParallelModel(C.PL, SeriesModel(C.PL, C.G₁), SeriesModel(C.η₃, C.G₂)))
     @test x_keys(c_both) == (:τ, :ε, :εII_block, :τII_subbranch, :τ, :τ)
+    # A plastic element of a sub-branch gives it a closure unknown; its
+    # multiplier follows the sub-branch stress.
+    @test x_keys(C.plastic_topologies.DP_subbranch) == (:τ, :ε, :τII_subbranch, :τ, :λ)
 
     # Closure unknowns are invariants, bounded for a tensor strain rate and
     # signed for a scalar one. Their residuals are scaled like the block
@@ -272,4 +283,25 @@ end
             @test p.viscous_τ[2] ≈ RheologyCalculator.compute_stress(block_elements[1]; ε = ε_block) rtol = 1.0e-9
         end
     end
+end
+
+@testset "plastic element of a sub-branch carrying elastic history" begin
+    # The plastic element is reported at the physical sub-branch stress, with
+    # its Duvaut-Lions strain rate λ/2.
+    C = ElasticHistoryCases
+    (; dt, τc, εc, DP) = C
+    c = C.plastic_topologies.DP_subbranch
+    ε = C._tensor(C.pure_shear_2D)
+    τ0 = ((6.0e6, -6.0e6, 2.0e6),)
+    others = (; dt, τ0)
+    vars = (; ε, θ = 0.0)
+    m = ReferenceModel(c)
+    _, springs_ref, _ = reference_step(m, ε, τ0, dt; guess = initial_guess(m, ε), τc, εc)
+    x = solve(c, initial_guess_x(c, vars, (; τ = τc, P = 0.0), others), vars, others; xnorm0 = normalisation_x(c, τc, εc)).x
+    τ_sub = tensor_invariant(springs_ref[1])
+    @test τ_sub > DP.C
+    p = component_partition(c, x, vars, others)
+    @test p.plastic_τ[1] ≈ τ_sub rtol = 1.0e-9
+    @test p.plastic_ε[1] ≈ (τ_sub - DP.C) / (2 * DP.η_vp) rtol = 1.0e-9
+    @test x[end] ≈ 2 * p.plastic_ε[1] rtol = 1.0e-9
 end

@@ -112,7 +112,7 @@ function generate_equations(c::AbstractCompositeModel, fns_own_global::F, ind_in
     isGlobal = Val(B)
     global_eqs0 = add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_ref, fns_own_global, leafs, branches, ind_input, isGlobal, Val(1), local_el, own_closure)
     closure_eqs = add_closure_equations(markers, c, iblock, e_offset, iparallel_childs, sub_closures, iself_ref, el_num)
-    local_eqs = add_local_equations(global_eqs0.self, (), iself_ref, fns_own_local, fns_own_global, leafs, Nlocal, local_el)
+    local_eqs = add_local_equations(global_eqs0.self, (), iself_ref, fns_own_local, fns_own_global, leafs, Nlocal, local_el, _local_closure(c, own_closure))
     # need to correct the children of the global equations in absence of local equations (i.e. remove them)
     global_eqs = correct_children(global_eqs0, local_eqs)
 
@@ -310,17 +310,22 @@ function add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_re
 end
 
 # Left-to-right, so each local equation takes the next number from iself_ref.
-@inline add_local_equations(iparent, ilocal_childs, iself_ref, fns_own_local::F1, fns_own_global::F2, leafs, ::Val{N}, el_number) where {N, F1, F2} =
+@inline add_local_equations(iparent, ilocal_childs, iself_ref, fns_own_local::F1, fns_own_global::F2, leafs, ::Val{N}, el_number, closure = nothing) where {N, F1, F2} =
     maptuple(fns_own_local) do fn_local
     iself_ref[] += 1
-    add_local_equation(iparent, ilocal_childs, iself_ref[], fn_local, fns_own_global, leafs, 0, Val(false), el_number)
+    add_local_equation(iparent, ilocal_childs, iself_ref[], fn_local, fns_own_global, leafs, 0, Val(false), el_number, closure)
 end
 
-add_local_equations(::Any, ::Any, ::Any, ::F, ::F, ::Any, ::Any, ::Any) where {F} = ()
+add_local_equations(::Any, ::Any, ::Any, ::F, ::F, ::Any, ::Any, ::Any, closure = nothing) where {F} = ()
 
-function add_local_equation(iparent, ilocal_childs, iself_ref, fns_own_local::F1, ::F2, leafs, num, ::Val{B}, el_number) where {F1 <: Function, F2 <: Function, B}
-    return CompositeEquation(iparent, ilocal_childs, iself_ref, fns_own_local, leafs, num, Val(B), el_number)
+function add_local_equation(iparent, ilocal_childs, iself_ref, fns_own_local::F1, ::F2, leafs, num, ::Val{B}, el_number, closure = nothing) where {F1 <: Function, F2 <: Function, B}
+    return CompositeEquation(iparent, ilocal_childs, iself_ref, fns_own_local, leafs, num, Val(B), el_number, closure)
 end
+
+# The local equations of a sub-branch (plastic multipliers) read the closure
+# unknown of the sub-branch; those of a block read none.
+@inline _local_closure(::SeriesModel, closure) = closure
+@inline _local_closure(::ParallelModel, closure) = nothing
 
 ## Exceptions
 # lambda has no children or parent equations
@@ -328,7 +333,7 @@ end
 #     CompositeEquation(0, (), iself_ref, fns_own_local, leafs, num, Val(true), el_number)
 # end
 
-add_local_equation(::Any, ::Any, ::Any, ::typeof(compute_lambda), ::typeof(compute_volumetric_strain_rate), ::Any, ::Any, ::Val{B}, ::Any) where {B} = ()
+add_local_equation(::Any, ::Any, ::Any, ::typeof(compute_lambda), ::typeof(compute_volumetric_strain_rate), ::Any, ::Any, ::Val{B}, ::Any, closure = nothing) where {B} = ()
 
 """
     generate_args_template(eqs)

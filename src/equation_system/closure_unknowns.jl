@@ -66,14 +66,40 @@ const ClosureFunction = Union{typeof(compute_block_strain_rate_invariant), typeo
     _uses_secant(r)
 
 Whether element `r` is evaluated at its physical argument when it sits in a
-parallel block that carries elastic history. Springs and plastic elements are
-not: springs are linear, and plastic elements are handled by their own local
-equations.
+parallel block that carries elastic history. Springs are not, as they are
+linear. A plastic element is when it supports a sub-branch of such a block
+(see [`_supports_history_subbranch`](@ref)): its yield condition reads the
+physical sub-branch stress.
 """
 @inline _uses_secant(r::AbstractRheology) = viscosity_depends_on_state(r)
 @inline _uses_secant(::AbstractElasticity) = false
-@inline _uses_secant(::AbstractPlasticity) = false
+@inline _uses_secant(r::AbstractPlasticity) = _supports_history_subbranch(r)
 @inline _any_secant(leafs::Tuple) = foldtuple(|, false, _uses_secant, leafs)
+# Direct plastic elements of a block are not supported with elastic history, so
+# they never ask for a block closure unknown.
+@inline _any_direct_secant(leafs::Tuple) = foldtuple(|, false, l -> _uses_secant(l) && !(l isa AbstractPlasticity), leafs)
+
+"""
+    _supports_history_subbranch(r)
+    _supports_history_subbranch(::Type)
+
+Whether plastic element `r` may sit in a series sub-branch of a parallel block
+that carries elastic history. Such an element defines
+[`_duvaut_lions_strain_rate`](@ref), so the block coefficients see it as a
+viscous element of the physical sub-branch stress.
+"""
+@inline _supports_history_subbranch(r::AbstractRheology) = _supports_history_subbranch(typeof(r))
+@inline _supports_history_subbranch(::Type) = false
+
+"""
+    _duvaut_lions_strain_rate(r, τ, args)
+
+Plastic strain-rate invariant `λ/2` of plastic element `r` at stress invariant
+`τ ≥ 0`, with `λ` from its regularized consistency condition `F = λ η_vp`.
+Defined by plastic elements for which [`_supports_history_subbranch`](@ref)
+holds.
+"""
+function _duvaut_lions_strain_rate end
 
 # Markers for the closure unknowns of a block, in equation order.
 struct BlockStrainRateClosure end
@@ -98,7 +124,7 @@ elastic history adds any, and only in the deviatoric pass: one
 @inline closure_unknowns(c::ParallelModel, ::typeof(compute_stress)) = _closure_unknowns(iselastic(c), c)
 @inline _closure_unknowns(::Val{false}, ::ParallelModel) = ()
 @inline _closure_unknowns(::Val{true}, c::ParallelModel) =
-    (_block_closure_marker(Val(_any_secant(c.leafs)))..., _subbranch_closure_markers(c.branches)...)
+    (_block_closure_marker(Val(_any_direct_secant(c.leafs)))..., _subbranch_closure_markers(c.branches)...)
 
 @inline _block_closure_marker(::Val{true}) = (BlockStrainRateClosure(),)
 @inline _block_closure_marker(::Val{false}) = ()
@@ -219,6 +245,11 @@ contribution rescaled onto the equation's own (shifted) unknown `v`:
     _evaluate_leaf(Val(_uses_secant(r) && hasfield(typeof(args), :secant_argument)), fn, r, args)
 
 @inline _evaluate_leaf(::Val{false}, fn::F, r, args) where {F} = fn(r, args)
+
+# The consistency condition of a plastic element of a sub-branch reads the
+# physical sub-branch stress.
+@inline _evaluate_leaf(::Val{true}, ::typeof(compute_lambda), r, args) =
+    compute_lambda(r, merge(args, (; τ = abs(args.secant_argument))))
 
 @inline function _evaluate_leaf(::Val{true}, fn::F, r, args) where {F}
     s = abs(args.secant_argument)

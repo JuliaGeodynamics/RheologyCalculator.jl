@@ -291,8 +291,10 @@ sub-branches.
 
 The formulas hold for a `SeriesModel` of leaf elements and `ParallelModel`
 blocks whose sub-branches hold leaf elements only. A block that carries elastic
-history and has a composite nested inside a sub-branch, or holds a plastic
-element, throws an error. The
+history throws an error when it has a composite nested inside a sub-branch, a
+plastic element among its direct leafs, or a plastic element other than a
+non-dilatant `DruckerPrager` with ``\eta_{vp} > 0`` in a sub-branch (see
+below). The
 elements are assumed isotropic, and the inelastic strain rates of the outer
 leafs coaxial with ``\boldsymbol{\tau}``. `τ0` is taken in the current frame;
 rotating it is up to the caller.
@@ -342,6 +344,20 @@ sub-branch. The graph equations, ``\mathbf{H}`` and the closure equations share
 these coefficients, so the converged solution satisfies the tensor equations
 exactly. The extra unknowns are the first local equations of their block. For a
 scalar strain rate they are signed, like every other unknown.
+
+A non-dilatant `DruckerPrager` element of a sub-branch is treated the same
+way. Its consistency condition reads ``t_j``, and it enters ``\eta_{M,j}``
+through its fluidity ``\lambda/t_j``, with
+``\lambda = F(t_j, P)/\eta_{vp}`` from the Duvaut-Lions condition. The
+fluidity is zero below yield, where the element is rigid. This needs
+``\eta_{vp} > 0``, and the pressure `P` in `others` when ``\sin\phi \neq 0``.
+A plastic element among the direct leafs of the block is not supported and
+throws an error. It would flow along the physical block strain rate, which is
+not parallel to the stress when the history is nonzero, and it locks the
+block below yield; at ``\tau_{II} = 0`` with nonzero history the shifted
+problem cannot recover the block coefficient. Place the plastic element in a
+sub-branch, `ParallelModel(η, SeriesModel(plastic, G))`, or in the outer
+series, `SeriesModel(plastic, ParallelModel(η, G))`.
 
 Which elements need them is decided by [`viscosity_depends_on_state`](@ref).
 It defaults to `true`, which is always correct and only costs the extra
