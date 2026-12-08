@@ -60,13 +60,13 @@ end
 
 @inline function compute_lambda(r::DruckerPrager; τ = 0, λ = 0, P = 0, kwargs...)
     F = compute_F(r, τ, P)
-    return F - λ * r.η_vp
+    return F * is_yielding(F, λ) - λ * r.η_vp
 end
 
 @inline function compute_lambda_parallel(r::DruckerPrager; τ_pl = 0, λ = 0, P = 0, P_pl = 0, kwargs...)
     P_yield = _parallel_pressure(r, P, P_pl)
     F = compute_F(r, τ_pl, P_yield)
-    return F - λ * r.η_vp
+    return F * is_yielding(F, λ) - λ * r.η_vp
 end
 
 # The pressure the yield surface sees inside a parallel composite. A dilatant
@@ -76,10 +76,7 @@ end
 @inline _parallel_pressure(::DruckerPrager{T, true}, P, P_pl) where {T} = P_pl
 
 # special plastic helper functions
-function compute_F(r::DruckerPrager, τ, P)
-    F = (τ - P * r.sinϕ - r.C * r.cosϕ)
-    return F * (F > -1.0e-8)
-end
+compute_F(r::DruckerPrager, τ, P) = τ - P * r.sinϕ - r.C * r.cosϕ
 compute_Q(r::DruckerPrager, τ, P) = τ - P * r.sinψ
 
 @inline function compute_plastic_strain_rate(r::DruckerPrager; τ_pl = 0, λ = 0, P_pl = 0, ε = 0, kwargs...)

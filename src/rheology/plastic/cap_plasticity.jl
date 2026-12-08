@@ -10,18 +10,18 @@
 @inline function compute_strain_rate(r::AbstractCapPlasticity; τ = 0, λ = 0, P = 0, kwargs...)
     ε_pl = compute_plastic_strain_rate(r; τ_pl = τ, λ = λ, P_pl = P, kwargs...)
     F = compute_F(r, τ, P)
-    return ε_pl / 2 * (F > -1.0e-8)
+    return ε_pl / 2 * is_yielding(F, λ)
 end
 @inline function compute_volumetric_strain_rate(r::AbstractCapPlasticity; τ = 0, λ = 0, P = 0, kwargs...)
     θ_pl = compute_volumetric_plastic_strain_rate(r; τ_pl = τ, λ = λ, P_pl = P, θ = 0, kwargs...)
     F = compute_F(r, τ, P)
-    return θ_pl * (F > -1.0e-8)
+    return θ_pl * is_yielding(F, λ)
 end
 
-# Consistency residual: `F = λ·η_vp` above yield, `λ·η_vp = 0` below it.
+# Consistency residual: `F = λ·η_vp` while yielding (`is_yielding`), `λ·η_vp = 0` otherwise.
 @inline function compute_lambda(r::AbstractCapPlasticity; τ = 0, λ = 0, P = 0, kwargs...)
     F = compute_F(r, τ, P)
-    if F > -1.0e-8
+    if is_yielding(F, λ)
         return -F + λ * r.η_vp
     else
         η = iszero(r.η_vp) ? oneunit(r.η_vp) : r.η_vp
