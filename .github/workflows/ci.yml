@@ -82,6 +82,26 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false  # or true if you want CI to fail when Codecov fails
 
+  formal:
+    name: Lean specification and reference fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+          auto-config: false
+          use-mathlib-cache: true
+          build: true
+      - name: Audit proof axioms
+        working-directory: formal
+        run: lake env lean Audit.lean
+      - name: Regenerate exact reference fixtures
+        working-directory: formal
+        run: lake exe export
+      - name: Check reference fixtures are current
+        run: git diff --exit-code -- formal/fixtures
+
   format:
     name: Format check (runic)
     runs-on: ubuntu-latest
