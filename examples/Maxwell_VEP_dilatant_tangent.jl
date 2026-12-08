@@ -18,9 +18,9 @@ function compute_stress_tensor(ε, θ = 1.0e-20)
     τ0ᵢⱼ = (zero_stress_tensor_2D(),)
     vars = (; ε = εᵢⱼ, θ)
     # guess variables (we solve for these, differentiable)
-    args = (; τ = 0.0e0, λ = 0)
+    args = (; τ = 0.0e0, P = 1.0e6, λ = 0)
     # other non-differentiable variables needed to evaluate the state functions
-    others = (; dt = 1.0e8, P = 1.0e6, τ0 = τ0ᵢⱼ, P0 = (0.0,))
+    others = (; dt = 1.0e8, τ0 = τ0ᵢⱼ, P0 = (0.0,))
 
     x = initial_guess_x(c, vars, args, others)
     char_τ = plastic.C

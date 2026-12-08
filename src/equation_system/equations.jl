@@ -353,6 +353,7 @@ plus all other differentiable values and nondifferentiable auxiliary fields.
 @generated function generate_args_template(eqs::NTuple{N, Any}, x::AbstractVector, others::NamedTuple) where {N}
     return quote
         args_template = generate_args_template(eqs)
+        _check_no_shadowed_unknowns(args_template, others)
         args = Base.@ntuple $N i -> begin
             @inline
             name = keys(args_template[i])
@@ -367,6 +368,23 @@ plus all other differentiable values and nondifferentiable auxiliary fields.
         end
     end
 end
+
+# `merge(..., others)` above lets a field of `others` override an unknown of the
+# same name, which would silently replace that entry of `x` in every equation.
+@inline function _check_no_shadowed_unknowns(args_template, others::NamedTuple)
+    unknowns = superflatten(maptuple(keys, args_template))
+    for k in keys(others)
+        k in unknowns && _throw_shadowed_unknown(k)
+    end
+    return nothing
+end
+
+@noinline _throw_shadowed_unknown(k::Symbol) = throw(
+    ArgumentError(
+        "`others` has a field `$k`, but `$k` is an unknown of this model and is solved for. " *
+            "Remove `$k` from `others` and give its initial value in `args` (see `x_keys(c)`)."
+    )
+)
 
 """
     extract_local_kwargs(others, keys_hist, n)
