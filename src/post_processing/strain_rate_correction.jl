@@ -46,7 +46,7 @@ signed scalar, as `second_invariant_value` does.
 #   E = ε + H,   H = Σ_{springs k of the outer series} τ0_k / (2 G_k Δt)
 #                  + Σ_{parallel blocks b} Σ_{springs i of b} η*_i τ0_i / (2 η_KV,b)
 #
-# (see docs/derivations/tensor_reduction.typ and noncoaxial_reduction.typ).
+# (derived in docs/src/strain_rate_correction.md).
 # H has the shape of ε: a Voigt tuple, or a signed scalar for scalar ε.
 # -----------------------------------------------------------------------
 
@@ -280,8 +280,7 @@ elastic rheology, otherwise `Val(false)`.
 # Generalized Maxwell / Kelvin-Voigt strain-rate correction for branches
 # -----------------------------------------------------------------------
 #
-# Derivation: docs/derivations/tensor_reduction.typ (generalized parallel block)
-# and noncoaxial_reduction.typ.
+# Derivation: docs/src/strain_rate_correction.md (generalized parallel block).
 #
 # Each ParallelModel block b of the outer SeriesModel adds to H the term
 #
@@ -346,7 +345,7 @@ end
     _assert_kv_nesting_supported(::Type{ParallelModel{L, B}})
 
 The `_η_KV`/`_η_eff_maxwell`/`_weighted_backstress`/`_n_elastic_in_parallel`
-formulas (see `docs/derivations/tensor_reduction.typ`) are derived for a
+formulas (see `docs/src/strain_rate_correction.md`) are derived for a
 `ParallelModel` branch whose `SeriesModel` sub-branches contain plain rheology
 leafs only, i.e. at most one level of Series/Parallel alternation. `_η_eff_maxwell`
 reads only a sub-branch's leafs, so any composite nested inside a sub-branch
@@ -394,8 +393,7 @@ function _assert_kv_nesting_supported(::Type{ParallelModel{L, B}}) where {L, B}
         isempty(sub_branches.parameters) || error(
             "elastic strain-rate correction: a ParallelModel that carries elastic history has a " *
                 "SeriesModel sub-branch with a nested composite ($(first(sub_branches.parameters))). " *
-                "Sub-branches of such a ParallelModel may contain rheology elements only " *
-                "(see docs/derivations/tensor_reduction.typ)."
+                "Sub-branches of such a ParallelModel may contain rheology elements only."
         )
     end
     return nothing
@@ -466,7 +464,7 @@ Compute the generalized Maxwell / Kelvin-Voigt effective strain-rate correction
 for a single `ParallelModel` branch.  Returns zero immediately when the branch
 contains no elastic elements.
 
-The correction follows equation (*) in `docs/derivations/tensor_reduction.typ`:
+The correction is derived in `docs/src/strain_rate_correction.md`:
 
     Σ_i η_star_i * τ0_i / (2 * η_KV)
 

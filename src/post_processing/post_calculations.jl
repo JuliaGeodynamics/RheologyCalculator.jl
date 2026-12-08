@@ -37,7 +37,7 @@ function _compute_stress_elastic1(r::AbstractElasticity, self, fn::F, number, xn
     @inline f(::F, ::Vararg{Any, N}) where {F, N} = ()
 
     # Direct elastic leaf of the outer SeriesModel: the effective strain-rate
-    # correction (see effective_strain_rate_correction / docs/derivations/tensor_reduction.typ)
+    # correction (see effective_strain_rate_correction)
     # already absorbed τ0 into the global solve, so x[self] IS the physical
     # spring stress.
     @inline f(::typeof(compute_strain_rate), r, others, args, number, self, xnew, ::Val{true}) = xnew[self]

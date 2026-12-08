@@ -17,8 +17,6 @@ backstresses that are not coaxial with ``\boldsymbol{\varepsilon}``, or that
 oppose it after a load reversal, enter with their orientation and sign. For a
 scalar strain rate every quantity is signed. [`effective_strain_rate_correction`](@ref)
 returns ``\mathbf{H}``. This page derives it, starting from the simplest case.
-The derivations in full are in `docs/derivations/tensor_reduction.typ` and
-`docs/derivations/noncoaxial_reduction.typ`.
 
 All springs use a backward-Euler update:
 
