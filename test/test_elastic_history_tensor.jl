@@ -8,61 +8,61 @@ using RheologyCalculator.RheologyModels: elastic_stress_history_2D, elastic_stre
 
 module ElasticHistoryCases
 
-using RheologyCalculator, RheologyCalculator.RheologyModels
+    using RheologyCalculator, RheologyCalculator.RheologyModels
 
-const dt = 1.0e10
-const nsteps = 12
-const εII = 1.0e-14
-# Characteristic scales for the reference solver's unknowns.
-const τc = 1.0e7
-const εc = εII
+    const dt = 1.0e10
+    const nsteps = 12
+    const εII = 1.0e-14
+    # Characteristic scales for the reference solver's unknowns.
+    const τc = 1.0e7
+    const εc = εII
 
-# Relaxation times η/G ~ 5e10 s, comparable to a few steps.
-const η₁ = LinearViscosity(1.0e21)
-const η₂ = LinearViscosity(5.0e20)
-const η₃ = LinearViscosity(8.0e20)
-const η₄ = LinearViscosity(3.0e20)
-const G₁ = IncompressibleElasticity(1.0e10)
-const G₂ = IncompressibleElasticity(2.5e10)
-const Ga = IncompressibleElasticity(1.0e10)
-const Gb = IncompressibleElasticity(4.0e10)
-# ε = τⁿ/(2η): effective viscosity ~5e20 Pa s at τ ~ 1e7 Pa.
-const PL = PowerLawViscosity(2.5e34, 3)
+    # Relaxation times η/G ~ 5e10 s, comparable to a few steps.
+    const η₁ = LinearViscosity(1.0e21)
+    const η₂ = LinearViscosity(5.0e20)
+    const η₃ = LinearViscosity(8.0e20)
+    const η₄ = LinearViscosity(3.0e20)
+    const G₁ = IncompressibleElasticity(1.0e10)
+    const G₂ = IncompressibleElasticity(2.5e10)
+    const Ga = IncompressibleElasticity(1.0e10)
+    const Gb = IncompressibleElasticity(4.0e10)
+    # ε = τⁿ/(2η): effective viscosity ~5e20 Pa s at τ ~ 1e7 Pa.
+    const PL = PowerLawViscosity(2.5e34, 3)
 
-const linear_topologies = (
-    Maxwell = SeriesModel(η₁, G₁),
-    KV = SeriesModel(η₁, ParallelModel(η₂, G₁)),
-    mixed = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(η₃, G₁))),
-    Burgers = SeriesModel(η₁, G₁, ParallelModel(η₂, G₂)),
-    two_blocks = SeriesModel(η₁, ParallelModel(η₂, G₁), ParallelModel(η₃, SeriesModel(η₄, G₂))),
-    spring_and_subbranch = SeriesModel(η₁, ParallelModel(G₁, SeriesModel(η₃, G₂))),
-    two_springs_subbranch = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(η₃, Ga, Gb))),
-)
+    const linear_topologies = (
+        Maxwell = SeriesModel(η₁, G₁),
+        KV = SeriesModel(η₁, ParallelModel(η₂, G₁)),
+        mixed = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(η₃, G₁))),
+        Burgers = SeriesModel(η₁, G₁, ParallelModel(η₂, G₂)),
+        two_blocks = SeriesModel(η₁, ParallelModel(η₂, G₁), ParallelModel(η₃, SeriesModel(η₄, G₂))),
+        spring_and_subbranch = SeriesModel(η₁, ParallelModel(G₁, SeriesModel(η₃, G₂))),
+        two_springs_subbranch = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(η₃, Ga, Gb))),
+    )
 
-const nonlinear_topologies = (
-    PL_direct = SeriesModel(η₁, ParallelModel(PL, G₁)),
-    PL_subbranch = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(PL, G₁))),
-    PL_outer = SeriesModel(PL, ParallelModel(η₂, G₁)),
-)
+    const nonlinear_topologies = (
+        PL_direct = SeriesModel(η₁, ParallelModel(PL, G₁)),
+        PL_subbranch = SeriesModel(η₁, ParallelModel(η₂, SeriesModel(PL, G₁))),
+        PL_outer = SeriesModel(PL, ParallelModel(η₂, G₁)),
+    )
 
-const pure_shear_2D = (1.0, -1.0, 0.0)
-const simple_shear_2D = (0.0, 0.0, 1.0)
-const dir_a_3D = (1.0, -0.4, -0.6, 0.3, 0.2, 0.5)
-const dir_b_3D = (-0.2, 0.7, -0.5, -0.4, 0.6, 0.1)
+    const pure_shear_2D = (1.0, -1.0, 0.0)
+    const simple_shear_2D = (0.0, 0.0, 1.0)
+    const dir_a_3D = (1.0, -0.4, -0.6, 0.3, 0.2, 0.5)
+    const dir_b_3D = (-0.2, 0.7, -0.5, -0.4, 0.6, 0.1)
 
-_tensor(d) = map(di -> εII * di / RheologyCalculator.second_invariant(d...), d)
-_flip(t) = map(-, t)
+    _tensor(d) = map(di -> εII * di / RheologyCalculator.second_invariant(d...), d)
+    _flip(t) = map(-, t)
 
-# Each load case maps step `n` (1-based) to the applied strain rate.
-const half = nsteps ÷ 2
-const load_cases = (
-    pure_shear = n -> _tensor(pure_shear_2D),
-    reversal = n -> n ≤ half ? _tensor(pure_shear_2D) : _flip(_tensor(pure_shear_2D)),
-    rotation = n -> n ≤ half ? _tensor(pure_shear_2D) : _tensor(simple_shear_2D),
-    three_D = n -> n ≤ half ? _tensor(dir_a_3D) : _tensor(dir_b_3D),
-    scalar = n -> εII,
-    scalar_reversal = n -> n ≤ half ? εII : -εII,
-)
+    # Each load case maps step `n` (1-based) to the applied strain rate.
+    const half = nsteps ÷ 2
+    const load_cases = (
+        pure_shear = n -> _tensor(pure_shear_2D),
+        reversal = n -> n ≤ half ? _tensor(pure_shear_2D) : _flip(_tensor(pure_shear_2D)),
+        rotation = n -> n ≤ half ? _tensor(pure_shear_2D) : _tensor(simple_shear_2D),
+        three_D = n -> n ≤ half ? _tensor(dir_a_3D) : _tensor(dir_b_3D),
+        scalar = n -> εII,
+        scalar_reversal = n -> n ≤ half ? εII : -εII,
+    )
 
 end # module
 

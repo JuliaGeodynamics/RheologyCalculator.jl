@@ -48,8 +48,10 @@ DruckerPrager(args::Vararg{Any, 4}) = DruckerPrager(promote(args...)...)
 @inline parallel_state_functions(::DruckerPrager{T, false}) where {T} = (compute_stress, compute_pressure, compute_lambda_parallel, compute_plastic_strain_rate)
 @inline parallel_state_functions(::DruckerPrager{T, true}) where {T} = (compute_stress, compute_pressure, compute_lambda_parallel, compute_plastic_strain_rate, compute_volumetric_plastic_strain_rate)
 
+# `kwargs` is not forwarded: it can hold the strain-rate unknown `ε` of a parallel
+# block elsewhere in the model, which the parallel residual subtracts.
 @inline function compute_strain_rate(r::DruckerPrager; τ = 0, λ = 0, P = 0, kwargs...)
-    ε_pl = compute_plastic_strain_rate(r::DruckerPrager; τ_pl = τ, λ = λ, P_pl = P, kwargs...)
+    ε_pl = compute_plastic_strain_rate(r::DruckerPrager; τ_pl = τ, λ = λ, P_pl = P)
     return ε_pl / 2
 end
 

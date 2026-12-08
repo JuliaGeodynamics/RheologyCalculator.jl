@@ -298,7 +298,7 @@ end
         @test sol[5] ≈ P rtol = 1.0e-10
         @test sol.iterations == 1
         # The passes are decoupled: dτ/dθ = dP/dε = 0.
-        @test tangent_block(c, sol, vars, others) ≈ [1/A_dev 0; 0 1/A_vol] atol = 1.0e-12
+        @test tangent_block(c, sol, vars, others) ≈ [1 / A_dev 0; 0 1 / A_vol] atol = 1.0e-12
     end
 
     @testset "tensor history reduction" begin
