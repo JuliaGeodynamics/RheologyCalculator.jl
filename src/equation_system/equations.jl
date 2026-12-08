@@ -36,7 +36,29 @@ solver vector `x`.
 """
 @inline generate_equations(c::AbstractCompositeModel) = generate_equations(c, global_series_functions(c))
 
+# Every plastic element's multiplier is the argument `λ`, and every equation reads its
+# arguments from one shared set of names: with two plastic elements, an equation that
+# does not own a multiplier would read the other element's. Such models are rejected.
+_n_plastic(::Type{<:AbstractPlasticity}) = 1
+_n_plastic(::Type{<:AbstractRheology}) = 0
+_n_plastic(::Type{<:Union{SeriesModel{L, B}, ParallelModel{L, B}}}) where {L, B} =
+    sum(_n_plastic, L.parameters; init = 0) + sum(_n_plastic, B.parameters; init = 0)
+
+@noinline function _throw_multiple_plastic(n)
+    return throw(
+        ArgumentError(
+            "the composite holds $n plastic elements; at most one is supported. " *
+                "Each plastic element adds a multiplier `λ`, and the equations of a composite " *
+                "cannot tell two multipliers apart, so a second plastic element would flow with " *
+                "the first one's `λ` and give wrong stresses. Combine the yield surfaces in one " *
+                "element instead, e.g. `DruckerPragerCap` for shear failure with a tensile cap."
+        )
+    )
+end
+
 @generated function generate_equations(c::AbstractCompositeModel, fns::NTuple{N, Any}) where {N}
+    n_plastic = _n_plastic(c)
+    n_plastic > 1 && return :(_throw_multiple_plastic($n_plastic))
     return quote
         @inline
         iparent = 0

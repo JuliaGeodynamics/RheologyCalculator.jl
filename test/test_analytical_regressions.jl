@@ -54,3 +54,17 @@ end
         @test sol.x[end] ≈ λ
     end
 end
+
+@testset "more than one plastic element is rejected" begin
+    # The equations share one argument name `λ` for every plastic multiplier.
+    η = LinearViscosity(1.0e20)
+    d1, d2 = DruckerPrager(1.0e6, 0.0, 0.0, 1.0e19), DruckerPrager(3.0e6, 0.0, 0.0, 4.0e19)
+    vars = (; ε = 1.0e-14, θ = 0.0)
+    others = (; dt = 1.0e10, τ0 = (0.0,), P = 0.0)
+    for c in (
+            SeriesModel(η, d1, d2),
+            SeriesModel(η, d1, ParallelModel(LinearViscosity(1.0e21), SeriesModel(d2, Elasticity(1.0e10, 1.0e11)))),
+        )
+        @test_throws "the composite holds 2 plastic elements; at most one is supported" initial_guess_x(c, vars, (; τ = 1.0e6, P = 0.0), others)
+    end
+end

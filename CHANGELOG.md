@@ -67,6 +67,9 @@
 
 ### Breaking
 
+- A composite with more than one plastic element throws an `ArgumentError`.
+  Every plastic multiplier is the argument `λ`, so such models read one
+  element's multiplier for another and gave wrong stresses without warning.
 - `compute_stress_elastic(c, x, others)` and `elastic_stress_history_2D/3D(c,
   τII, ε, τ0, others)` throw for a composite with springs inside blocks and a
   tensor history, since those spring stresses depend on `ε`; use the forms
