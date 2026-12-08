@@ -76,7 +76,7 @@ function stress_time_full_tensor(c, x, τ0, ε; ntime = 200, dt = 1.0e8)
         # xx
         others = (; dt = dt, τ0 = τxx_e, P0 = P_e)              # other non-differentiable variables needed to evaluate the state functions
         vars = (; ε = ε[1], θ = 0.0)
-        x = solve(c, x, vars, others, verbose = true, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
+        x = solve(c, x, vars, others; xnorm0 = normalisation_x(c, 1.0e6, 1.0e-14), verbose = true, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
         τxx_e = compute_stress_elastic(c, x, others)              # elastic stress components
         τxx[i] = x[1]                                          # total stress
         τxx1[i] = τxx_e[1]                                          # total stress
@@ -85,7 +85,7 @@ function stress_time_full_tensor(c, x, τ0, ε; ntime = 200, dt = 1.0e8)
         # zz
         others = (; dt = dt, τ0 = τzz_e, P0 = P_e)              # other non-differentiable variables needed to evaluate the state functions
         vars = (; ε = ε[2], θ = 0.0)
-        x = solve(c, x, vars, others, verbose = true, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
+        x = solve(c, x, vars, others; xnorm0 = normalisation_x(c, 1.0e6, 1.0e-14), verbose = true, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
         τzz_e = compute_stress_elastic(c, x, others)              # elastic stress components
         τzz[i] = x[1]                                          # total stress
         τzz1[i] = τzz_e[1]                                          # total stress
@@ -94,7 +94,7 @@ function stress_time_full_tensor(c, x, τ0, ε; ntime = 200, dt = 1.0e8)
         # xz
         others = (; dt = dt, τ0 = τxz_e, P0 = P_e)              # other non-differentiable variables needed to evaluate the state functions
         vars = (; ε = ε[3], θ = 0.0)
-        x = solve(c, x, vars, others, verbose = false, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
+        x = solve(c, x, vars, others; xnorm0 = normalisation_x(c, 1.0e6, 1.0e-14), verbose = false, atol = 1.0e-15, rtol = 1.0e-11, itermax = 100)
         τxz_e = compute_stress_elastic(c, x, others)              # elastic stress components
         τxz[i] = x[1]                                              # total stress
         τxz1[i] = τxz_e[1]                                          # total stress

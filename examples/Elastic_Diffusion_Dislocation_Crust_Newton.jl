@@ -3,6 +3,7 @@ using Printf
 
 using RheologyCalculator
 using RheologyCalculator.RheologyModels
+using RheologyCalculator.RheologyModels: compute_strain_rate
 
 const SecYear = 365.25 * 24 * 3600
 
