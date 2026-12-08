@@ -170,6 +170,25 @@ end
                 @test F(r, τ, P) ≈ τ - r.k * P - r.c atol = 1.0e-12 * (r.c + abs(P))
             end
         end
+        # Dissipation 2τ ε_pl - P θ_pl per unit λ is τ - kq P above the line
+        # through (pq, 0) and (pd, τd), b (τ² + P (P - pq)) / √(τ² + (P - pq)²)
+        # below it (`DPCap.dissipation`), and nonnegative on and outside the
+        # surface for ψ ≤ ϕ, -c/k < Pt ≤ 0 (`DPCap.dissipation_nonneg`).
+        for (ϕ, ψ, f) in ((30.0, 0.0, 0.5), (30.0, 10.0, 0.0), (45.0, 45.0, 0.9))
+            r = RheologyCalculator.RheologyModels.DruckerPragerCap(; C = 1.0e6, ϕ, ψ, Pt = -f * 1.0e6 * cotd(ϕ), η_vp = 0.0)
+            modes = Set{Bool}()
+            for τ in range(0.0, 6.0e6, length = 13), P in range(-4.0e6, 8.0e6, length = 25)
+                F(r, τ, P) ≥ 0 || continue
+                D = 2τ * compute_strain_rate(r; τ, λ = 1.0, P) -
+                    P * RheologyCalculator.compute_volumetric_strain_rate(r; τ, λ = 1.0, P)
+                line = τ * (r.pq - r.pd) ≥ r.τd * (r.pq - P)
+                push!(modes, line)
+                Dlean = line ? τ - r.kq * P : r.b * (τ^2 + P * (P - r.pq)) / hypot(τ, P - r.pq)
+                @test D ≈ Dlean rtol = 1.0e-12 atol = 1.0e-12 * r.c
+                @test D ≥ 0
+            end
+            @test length(modes) == 2
+        end
     end
 
     @testset "yield surfaces and rate-and-state friction" begin

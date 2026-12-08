@@ -243,8 +243,6 @@ derivatives from the AD conventions.
   element below yield flowed with a negative multiplier. The band is now a
   stress-space distance `1e-8 (|τ| + |P|)` (`_isyielding`). Regression: the
   Drucker–Prager fixture solved at stress scales `1e-9`, `1`, `1e9`.
-- Observation (not changed): with a scalar `ε < 0`, `DruckerPrager` never
-  yields, because `F = τ - Y` uses the signed stress.
 - [x] Drucker–Prager cap (`DruckerPragerCap.lean`): on the mode-switch line
   through the cap center and the junction, both modes give the same yield
   value and the same gradient `(1, -k)`, so the yield function is C¹ across
@@ -277,9 +275,13 @@ derivatives from the AD conventions.
 - [x] Flow rule sign: every plastic law yields on `|τ|`, so a negative scalar
   `ε` gives `τ → -τ` with the same `λ` and `P` (Julia test
   `test_scalar_sign_symmetry.jl`; not in Lean).
-- [ ] Dissipation of `Golchin` and `DruckerPragerCap` in Lean. Julia
-  (`test_plastic_dissipation.jl`): nonnegative for `DruckerPragerCap` with
-  `ψ ≤ ϕ`, `-C cot ϕ < Pt ≤ 0`, and for `Golchin` at its default shape
+- [x] Dissipation of `DruckerPragerCap` (`DPCap.dissipation_nonneg`):
+  nonnegative on and outside the surface for `0 ≤ sin ψ ≤ sin ϕ`,
+  `sin ψ ≤ 1`, `-c/k < Pt ≤ 0`, in all four combinations of yield mode and
+  flow-potential mode. Julia: the flow rule gives the Lean dissipation formula
+  on both sides of the flow-potential switch.
+- [ ] Dissipation of `Golchin` in Lean. Julia
+  (`test_plastic_dissipation.jl`): nonnegative at its default shape
   parameters. Golchin dissipation is negative somewhere on the surface for
   `N > M`, for `α = 2` (even when associated, so the surface is not convex),
   and for `γ = 2` with `N ≪ M`; a theorem needs the admissible parameter

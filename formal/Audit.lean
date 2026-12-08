@@ -34,6 +34,6 @@ run_cmd do
           throwError "{name} depends on forbidden axiom {axiomName}"
       if info.isTheorem then
         count := count + 1
-  if count < 250 then
+  if count < 255 then
     throwError "Only {count} Rheology theorems were audited"
   logInfo m!"Audited {count} Rheology theorems; only standard logical axioms allowed."

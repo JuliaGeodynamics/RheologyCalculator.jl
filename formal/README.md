@@ -39,7 +39,7 @@ that is missing.
 | `tangent`, `tangent_block`, `tangent_tensor`; Newton iteration count for linear models | `Tangent.lean` | `implicit_tangent`, `implicit_tangent_solve`, `hasDerivAt_root`, `hasFDerivAt_stress`, `newton_affine` |
 | `PowerLawViscosity` | `PowerLaw.lean` | `plStress_rate`, `plRate_stress`, `plStress_julia`, `plRate_strictMonoOn`, `pl_branch_secant_pos`, `pl_direct_secant_pos`, `pl_secants_agree`, `pl_hasDerivAt` |
 | `DruckerPrager` (Duvaut–Lions), in series with a dashpot | `DruckerPrager.lean` | `dp_kkt_iff`, `dp_overstress`, `dp_dissipation_nonneg`, `dp_dilatant_dissipation_nonneg`, `dpSeriesStress_spec`, `dpSeriesStress_unique` |
-| `DruckerPragerCap` yield function across the mode switch | `DruckerPragerCap.lean` | `junction_on_circle`, `modes_agree`, `gradients_agree` |
+| `DruckerPragerCap` yield function across the mode switch; plastic dissipation | `DruckerPragerCap.lean` | `junction_on_circle`, `modes_agree`, `gradients_agree`, `DPCap.dissipation_nonneg` |
 | `Hyperbolic`, `ModCamClay`, `Golchin` yield functions; `RateStateFriction` (explicit state, state update) | `YieldSurfaces.lean` | `Hyperbolic.near_drucker_prager`, `Hyperbolic.tensile_vertex`, `ModCamClay.branches_agree`, `ModCamClay.crest`, `ModCamClay.compaction_vertex`, `ModCamClay.dissipation_nonneg`, `Hyperbolic.dissipation_nonneg`, `Golchin.vertices`, `Golchin.pc_denominator_tensile_vertex_iff`, `RateState.stress_rate`, `RateState.rate_stress`, `RateState.rate_strictMonoOn`, `RateState.theta_aging`, `RateState.theta_small_step` |
 
 `Net` offsets live in any real vector space, so the same theorems cover scalars
@@ -48,8 +48,8 @@ and Voigt tensors.
 Not covered: existence of a root for state-dependent elements (proved for
 linear elements, `exists_root`), the zero-invariant case of the secant closure,
 state-dependent elements of the outer series, plastic elements inside
-composites other than a dashpot series, the flow rules and dissipation of the
-`Golchin` and `DruckerPragerCap`, the implicit rate-and-state solve, and Newton
+composites other than a dashpot series, the flow rule and dissipation of
+`Golchin`, the implicit rate-and-state solve, and Newton
 convergence for nonlinear laws.
 
 ## Trust boundary
