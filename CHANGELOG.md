@@ -27,6 +27,31 @@
 - `initial_guess_x` evaluates element laws at |τ| and |ε| and gives the
   deviatoric estimates the sign of a scalar `ε`. A negative scalar `ε` no
   longer throws a `DomainError` for fractional power laws.
+- `BulkElasticity` and `BulkViscosity` are rigid in series deviatoric
+  aggregates (`compute_viscosity_series` is `Inf`), as they have no deviatoric
+  strain rate. With `τ0` supplied, a model with a `BulkElasticity` in the outer
+  series or a bulk element in a block sub-branch previously gave `NaN`, or
+  threw on a zero Kelvin-Voigt viscosity.
+- A plastic element counts as yielding within a band below its yield surface
+  that is a distance in stress space relative to the state, `1e-8 (|τ| + |P|)`,
+  instead of the absolute `F > -1e-8`, which depended on the units of `F`
+  (stress for Drucker-Prager, stress² or stress⁴ for the critical-state models)
+  and on the stress scale. In a non-dimensional or small-stress model, an element below
+  yield could previously flow with a negative plastic multiplier.
+- `DruckerPrager` yields on `|τ|` and its plastic strain rate takes the sign of
+  `τ`, so a negative scalar `ε` yields like a positive one. Previously it never
+  yielded under a negative scalar `ε`. `DruckerPragerCap` and `Golchin`
+  likewise evaluate their yield and flow functions at `|τ|`; a negative scalar
+  `ε` previously gave a different stress magnitude, pressure and plastic
+  multiplier. Tensor results are unchanged.
+- `Golchin`: the arctan argument of the shape function `A(p)` is divided by
+  `2 (Pc - Pt)` instead of `2 Pc`, so the yield surface passes through
+  `(β Pt, Pt)` and `(β Pc, Pc)`. With `Pt ≠ 0` and `γ ≠ 0` (the defaults),
+  the tensile vertex was off the surface and results change.
+- The second invariant has a finite zero Hessian at a zero tensor under nested
+  `ForwardDiff` differentiation; it was `NaN`.
+- A composite without springs accepts `τ0 = ()`; elements that do not use a
+  history field no longer read its first entry.
 
 ### Added
 

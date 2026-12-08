@@ -29,7 +29,8 @@ struct Golchin{T} <: AbstractCapPlasticity
     η_vp::T     # regularisation viscosity
 end
 
-@inline Af(p, pc, pt, γ) = (pc - pt) / (2 * π) * (2 * atan(γ * (pc + pt - 2p) / (2 * pc)) + π)
+# Dividing by `2 (pc - pt)` places the `q = 0` vertices exactly at `pt` and `pc`.
+@inline Af(p, pc, pt, γ) = (pc - pt) / (2 * π) * (2 * atan(γ * (pc + pt - 2p) / (2 * (pc - pt))) + π)
 @inline Bf(p, pc, pt, M, C, α) = M * C * exp(α * (p - C) / (pc - pt))
 @inline Cf(pc, pt, γ) = (pc - pt) / π * atan(γ / 2) + (pc + pt) / 2
 
@@ -39,8 +40,11 @@ end
 
 #Golchin(args...) = Golchin(promote(args...)...)
 
+# Both functions depend on `abs(τII)`: with `β ≠ 0`, `(τII - β P)²` is not even
+# in τII, and a negative scalar stress must yield like a positive one.
 function compute_F(r::Golchin, τII, P)
     (; M, N, γ, α, β, Pt, Pc) = r
+    τII = abs(τII)
 
     C = Cf(Pc, Pt, γ)
     B = Bf(P, Pc, Pt, M, C, α)
@@ -57,6 +61,7 @@ function compute_Q(r::Golchin, τII, P)
     # potential. Note that this constant does not matter apart when plotting,
     # as we only need derivates of Q in general
     (; M, N, γ, α, β, Pt, Pc) = r
+    τII = abs(τII)
 
     C = Cf(Pc, Pt, γ)
     B = Bf(P, Pc, Pt, N, C, α)

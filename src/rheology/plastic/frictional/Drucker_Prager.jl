@@ -76,14 +76,20 @@ end
 @inline _parallel_pressure(::DruckerPrager{T, true}, P, P_pl) where {T} = P_pl
 
 # special plastic helper functions
+# `abs(τ)` makes yielding symmetric in the sign of a scalar stress; for tensors τ
+# is the nonnegative second invariant.
+@inline _yield_function(r::DruckerPrager, τ, P) = abs(τ) - P * r.sinϕ - r.C * r.cosϕ
+# The yield function, zero below the yield band (see `_isyielding`).
 function compute_F(r::DruckerPrager, τ, P)
-    F = (τ - P * r.sinϕ - r.C * r.cosϕ)
-    return F * (F > -1.0e-8)
+    F = _yield_function(r, τ, P)
+    return F * _isyielding((t, p) -> _yield_function(r, t, p), τ, P)
 end
-compute_Q(r::DruckerPrager, τ, P) = τ - P * r.sinψ
+compute_Q(r::DruckerPrager, τ, P) = abs(τ) - P * r.sinψ
 
+# Plastic flow follows the sign of τ (∂Q/∂τ); `τ = 0` takes `+λ` so the
+# derivative with respect to λ never vanishes.
 @inline function compute_plastic_strain_rate(r::DruckerPrager; τ_pl = 0, λ = 0, P_pl = 0, ε = 0, kwargs...)
-    return λ - ε
+    return ifelse(τ_pl < 0, -λ, λ) - ε
 end
 
 # The parallel counterpart of `compute_volumetric_strain_rate`: every element of a

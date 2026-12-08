@@ -71,8 +71,11 @@ function ismode2_flowpotential(v::DruckerPragerCap{_T}, τII::_T1, P::_T2) where
     return τII * (pq - pd) >= τd * (pq - P)
 end
 
+# Both functions depend on `abs(τ)`, so a negative scalar stress yields and
+# flows like a positive one.
 function compute_F(r::DruckerPragerCap, τII, P)
     k, c, py, a, Ry = r.k, r.c, r.py, r.a, r.Ry
+    τII = abs(τII)
 
     if ismode2_yield(r, τII, P)
         # Mode 2
@@ -93,6 +96,7 @@ function compute_Q(r::DruckerPragerCap, τ, P)
     # These parameters are required to compute the constant in the plastic flow
     # potential. Note that this constant does not matter apart when plotting,
     # as we only need derivates of Q in general
+    τ = abs(τ)
     Rf = r.pq - r.Pt
     sd = r.c + r.k * r.pd
     normvRf = sqrt((r.pd - r.pq)^2 + sd^2) / Rf
