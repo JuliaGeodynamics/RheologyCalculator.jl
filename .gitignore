@@ -32,3 +32,6 @@ JuliaLocalPreferences.toml
 .DS_Store
 
 .vscode/settings.json
+# Local-only plans and derivations
+*_PLAN.md
+docs/derivations/
