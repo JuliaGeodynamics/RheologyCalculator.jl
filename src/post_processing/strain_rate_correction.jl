@@ -7,11 +7,15 @@ Return `a` for a scalar invariant, or the second invariant of a 2D or 3D
 symmetric deviatoric tensor stored in Voigt-like component order.
 """
 @inline second_invariant(a::Number) = a
-@inline second_invariant(xx, yy, xy) = √((xx^2 + yy^2 + (-xx - yy)^2) / 2 + xy^2)
-@inline second_invariant(xx, yy, zz, yz, xz, xy) = √(0.5 * (xx^2 + yy^2 + zz^2) + xy^2 + yz^2 + xz^2)
+@inline second_invariant(xx, yy, xy) = _invariant_sqrt((xx^2 + yy^2 + (-xx - yy)^2) / 2 + xy^2)
+@inline second_invariant(xx, yy, zz, yz, xz, xy) = _invariant_sqrt(0.5 * (xx^2 + yy^2 + zz^2) + xy^2 + yz^2 + xz^2)
+
+# Avoid the undefined derivative of √s at s = 0 by defining the AD derivative there as zero.
+@inline _invariant_sqrt(s) = iszero(s) ? zero(s) : √s
 # Convenience wrappers: accept either a bare scalar or a Voigt-ordered NTuple.
 @inline second_invariant_value(a::Number) = second_invariant(a)
-@inline second_invariant_value(a::NTuple) = second_invariant(a...)
+# ForwardDiff may produce heterogeneous tuples of Dual and scalar values.
+@inline second_invariant_value(a::Tuple{Vararg{Number}}) = second_invariant(a...)
 
 # Squared second invariant of a Voigt tuple; the `/ 2` keeps the element type.
 @inline _second_invariant_squared(xx, yy, xy) = (xx^2 + yy^2 + (-xx - yy)^2) / 2 + xy^2
@@ -584,21 +588,6 @@ end
         @inline
         $(Expr(:tuple, entries...))
     end
-end
-
-# Compile-time positions of the elastic sources inside a `ParallelModel` branch:
-# the elastic direct leafs, and per sub-branch the elastic leafs within it.
-# `leafs` and `subs` are the *types* seen by a @generated function.
-#
-# The order is the τ0 order for the branch: direct leafs first, then sub-branches
-# left to right, so the k-th source found here owns τ0[el_idx_start + k].
-function _elastic_source_positions(leafs::Type, subs::Type)
-    direct = findall(Ti -> Ti <: AbstractElasticity, collect(leafs.parameters))
-    per_sub = [
-        findall(Ti -> Ti <: AbstractElasticity, collect(subs.parameters[j].parameters[1].parameters))
-            for j in 1:length(subs.parameters)
-    ]
-    return direct, per_sub
 end
 
 """
