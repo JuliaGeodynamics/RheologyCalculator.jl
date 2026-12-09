@@ -19,3 +19,18 @@ include("type_stability_fixtures.jl")
         end
     end
 end
+
+@testset "JET: closure unknowns" begin
+    for (name, c, vars, args, others) in closure_fixtures()
+        @testset "$name" begin
+            x = initial_guess_x(c, vars, args, others)
+            xnorm = normalisation_x(c, 1.0e7, 1.0e-14)
+            xs = solve(c, x, vars, others; xnorm0 = xnorm).x
+            JET.@test_opt target_modules = (RheologyCalculator,) generate_equations(c)
+            JET.@test_opt target_modules = (RheologyCalculator,) initial_guess_x(c, vars, args, others)
+            JET.@test_opt target_modules = (RheologyCalculator,) compute_residual(c, x, vars, others)
+            JET.@test_opt target_modules = (RheologyCalculator,) elastic_stress_history(c, xs, vars.ε, others.τ0, others)
+            JET.@test_opt target_modules = (RheologyCalculator,) RheologyCalculator.physical_solution(c, xs, vars.ε, others)
+        end
+    end
+end

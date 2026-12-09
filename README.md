@@ -157,6 +157,17 @@ comparison against the analytical solution, and
 [`docs/src/strain_rate_correction.md`](./docs/src/strain_rate_correction.md) for
 the elastic correction derivation.
 
+Restrictions, each enforced with an `ArgumentError`:
+
+- A composite holds at most one plastic element. Combine yield surfaces in one
+  element, for example `DruckerPragerCap`.
+- In a parallel block that holds a spring, sub-branches contain rheology
+  elements only, and a plastic element may sit only in a sub-branch: a
+  non-dilatant `DruckerPrager` with `η_vp > 0`. Blocks without springs are not
+  restricted.
+
+See the Composites page of the documentation for details.
+
 ## Material models
 
 `RheologyModels` bundles a catalogue of advanced material models. To

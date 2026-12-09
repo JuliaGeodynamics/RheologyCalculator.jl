@@ -5,10 +5,12 @@ Internal representation of one residual equation generated from a composite
 rheology model.
 
 Fields store the equation index (`self`), parent equation index, child equation
-indices, state function `fn`, rheology tuple, input-variable index, and
-type-local element numbering for history lookup.
+indices, state function `fn`, rheology tuple, input-variable index, type-local
+element numbering for history lookup, and `closure`: `nothing`, or the data
+linking the equation to the closure unknowns of a parallel block that carries
+elastic history (see `closure_unknowns`).
 """
-struct CompositeEquation{IsGlobal, T, F, R, RT}
+struct CompositeEquation{IsGlobal, T, F, R, RT, C}
     parent::Int       # i-th element of x to be substracted
     child::T            # i-th element of x to be added
     self::Int         # equation number
@@ -16,10 +18,11 @@ struct CompositeEquation{IsGlobal, T, F, R, RT}
     rheology::R
     ind_input::Int
     el_number::RT
+    closure::C
 
-    function CompositeEquation(parent::Int, child::T, self::Int, fn::F, rheology::R, ind_input, ::Val{B}, el_number::RT) where {T, F, R, B, RT}
+    function CompositeEquation(parent::Int, child::T, self::Int, fn::F, rheology::R, ind_input, ::Val{B}, el_number::RT, closure::C = nothing) where {T, F, R, B, RT, C}
         @assert B isa Bool
-        return new{B, T, F, R, RT}(parent, child, self, fn, rheology, ind_input, el_number)
+        return new{B, T, F, R, RT, C}(parent, child, self, fn, rheology, ind_input, el_number, closure)
 
     end
 end
@@ -33,7 +36,29 @@ solver vector `x`.
 """
 @inline generate_equations(c::AbstractCompositeModel) = generate_equations(c, global_series_functions(c))
 
+# Every plastic element's multiplier is the argument `λ`, and every equation reads its
+# arguments from one shared set of names: with two plastic elements, an equation that
+# does not own a multiplier would read the other element's. Such models are rejected.
+_n_plastic(::Type{<:AbstractPlasticity}) = 1
+_n_plastic(::Type{<:AbstractRheology}) = 0
+_n_plastic(::Type{<:Union{SeriesModel{L, B}, ParallelModel{L, B}}}) where {L, B} =
+    sum(_n_plastic, L.parameters; init = 0) + sum(_n_plastic, B.parameters; init = 0)
+
+@noinline function _throw_multiple_plastic(n)
+    return throw(
+        ArgumentError(
+            "the composite holds $n plastic elements; at most one is supported. " *
+                "Each plastic element adds a multiplier `λ`, and the equations of a composite " *
+                "cannot tell two multipliers apart, so a second plastic element would flow with " *
+                "the first one's `λ` and give wrong stresses. Combine the yield surfaces in one " *
+                "element instead, e.g. `DruckerPragerCap` for shear failure with a tensile cap."
+        )
+    )
+end
+
 @generated function generate_equations(c::AbstractCompositeModel, fns::NTuple{N, Any}) where {N}
+    n_plastic = _n_plastic(c)
+    n_plastic > 1 && return :(_throw_multiple_plastic($n_plastic))
     return quote
         @inline
         iparent = 0
@@ -51,7 +76,10 @@ solver vector `x`.
     end
 end
 
-function generate_equations(c::AbstractCompositeModel, fns_own_global::F, ind_input, ::Val{B}, ::Val, el_num; iparent::Int = 0, iself::Int = 0) where {F, B}
+# `closure` is the index of the closure unknown that supplies the physical
+# argument of the elements of `c`'s own global equation, or `nothing` (see
+# `closure_unknowns`); a parent block passes it to its sub-branches.
+function generate_equations(c::AbstractCompositeModel, fns_own_global::F, ind_input, ::Val{B}, ::Val, el_num; iparent::Int = 0, iself::Int = 0, closure = nothing) where {F, B}
 
     @inline foo(::NTuple{N, Any}) where {N} = Val(N)
 
@@ -61,42 +89,48 @@ function generate_equations(c::AbstractCompositeModel, fns_own_global::F, ind_in
 
     _, fns_own_local_all = get_own_functions(c)
     fns_own_local = filter_local_functions(c, fns_own_local_all, fns_own_global)
+    markers = closure_unknowns(c, fns_own_global)
 
     nown = 1 # length(fns_own_global)
-    nlocal = length(fns_own_local)
     Nlocal = foo(fns_own_local)
 
     fn = counterpart(fns_own_global)
 
-    ilocal_childs = generate_ilocal_childs(iself, nown, fns_own_local)
-    offsets_parallel = generate_offsets_parallel(branches, fn, el_num[2])
-    iparallel_childs = generate_iparallel_childs(iself, nlocal, nown, offsets_parallel, branches)
+    # The closure unknowns are the first local equations of the block.
+    ilocal_childs = generate_ilocal_childs(iself, nown, (markers..., fns_own_local...))
+    iparallel_childs = branch_equation_indices(c, fns_own_global, iself, el_num)
+
+    iblock = iself + nown
+    e_offset, t_offsets = closure_offsets(markers, branches)
+    own_closure = _own_closure(e_offset, iblock, closure)
+    sub_closures = maptuple(k -> _closure_index(k, iblock), t_offsets)
 
     # ichildren = (ilocal_childs..., iparallel_childs...)
     # add globals
     # iself_ref[] += 1
     # global_eqs   = CompositeEquation(iparent, iparallel_childs, iself_ref[], fns_own_global, leafs, Val(false))
     isGlobal = Val(B)
-    global_eqs0 = add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_ref, fns_own_global, leafs, branches, ind_input, isGlobal, Val(1), local_el)
-    local_eqs = add_local_equations(global_eqs0.self, (), iself_ref, fns_own_local, fns_own_global, leafs, Nlocal, local_el)
+    global_eqs0 = add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_ref, fns_own_global, leafs, branches, ind_input, isGlobal, Val(1), local_el, own_closure)
+    closure_eqs = add_closure_equations(markers, c, iblock, e_offset, iparallel_childs, sub_closures, iself_ref, el_num)
+    local_eqs = add_local_equations(global_eqs0.self, (), iself_ref, fns_own_local, fns_own_global, leafs, Nlocal, local_el, _local_closure(c, own_closure))
     # need to correct the children of the global equations in absence of local equations (i.e. remove them)
     global_eqs = correct_children(global_eqs0, local_eqs)
 
-    parallel_eqs = generate_equations_unroller(branches, fn, el_num, global_eqs, iself_ref)
+    parallel_eqs = generate_equations_unroller(branches, fn, el_num, global_eqs, iself_ref, sub_closures)
 
     # return  global_eqs, parallel_eqs
-    return (global_eqs, local_eqs..., parallel_eqs...) |> superflatten
+    return (global_eqs, closure_eqs..., local_eqs..., parallel_eqs...) |> superflatten
 end
 
 # maptuple walks the branches left to right, which is what lets `iself_ref`
 # thread the running equation counter from one sibling to the next.
-@generated function generate_equations_unroller(branches::NTuple{N, Any}, fn::F, el_num, global_eqs, iself_ref) where {N, F}
+@generated function generate_equations_unroller(branches::NTuple{N, Any}, fn::F, el_num, global_eqs, iself_ref, closures) where {N, F}
     return quote
         Base.@ntuple $N i -> begin
             @inline
             b = branches[i]
             num = el_num[2][i]
-            eqs = generate_equations(b, fn, 0, Val(false), isvolumetric(b), num; iparent = global_eqs.self, iself = iself_ref[])
+            eqs = generate_equations(b, fn, 0, Val(false), isvolumetric(b), num; iparent = global_eqs.self, iself = iself_ref[], closure = closures[i])
             # generate_equations creates its own *local* Ref for `b`'s subtree, so
             # the running counter must be threaded back here explicitly, otherwise
             # every sibling branch starts numbering its own equations from the same
@@ -111,7 +145,22 @@ end
     end
 end
 
-generate_equations_unroller(::Tuple{}, ::F, el_num, global_eqs, iself_ref) where {F} = ()
+generate_equations_unroller(::Tuple{}, ::F, el_num, global_eqs, iself_ref, closures) where {F} = ()
+
+"""
+    branch_equation_indices(c, fns_own_global, iself, el_num)
+
+Indices of the equations of the branches of composite `c` in the pass of
+`fns_own_global`, when the global equation of `c` is number `iself + 1`. They
+follow the global equation of `c` and its local equations (closure unknowns
+first).
+"""
+@inline function branch_equation_indices(c::AbstractCompositeModel, fns_own_global::F, iself, el_num) where {F}
+    _, fns_own_local_all = get_own_functions(c)
+    nlocal = length(closure_unknowns(c, fns_own_global)) + length(filter_local_functions(c, fns_own_local_all, fns_own_global))
+    offsets_parallel = generate_offsets_parallel(c.branches, counterpart(fns_own_global), el_num[2])
+    return generate_iparallel_childs(iself, nlocal, 1, offsets_parallel, c.branches)
+end
 
 # Index generators, not maps: the tuple argument supplies only its length.
 # The results are plain Int tuples, so ntuple(f, Val(N)) infers at any N.
@@ -149,9 +198,9 @@ end
 
 correct_children(eqs::CompositeEquation, ::NTuple{N, CompositeEquation}) where {N} = eqs
 
-function correct_children(eqs::CompositeEquation{IsGlobal, T, F, R, RT}, ::Tuple{Tuple{}}) where {IsGlobal, T, F, R, RT}
-    (; parent, self, fn, rheology, ind_input, el_number) = eqs
-    return CompositeEquation(parent, (), self, fn, rheology, ind_input, Val(IsGlobal), el_number)
+function correct_children(eqs::CompositeEquation{IsGlobal}, ::Tuple{Tuple{}}) where {IsGlobal}
+    (; parent, self, fn, rheology, ind_input, el_number, closure) = eqs
+    return CompositeEquation(parent, (), self, fn, rheology, ind_input, Val(IsGlobal), el_number, closure)
 end
 
 # eliminate equations
@@ -252,26 +301,31 @@ global_eltype_numbering(c::AbstractPlasticity, counter_v::Base.RefValue, counter
 @inline correct_children(children, ::Val{true}) = children
 @inline correct_children(::Any, ::Val{false}) = ()
 
-function add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_ref, fns_own_global::F, leafs, branches, ind_input, ::Val{B}, ::Val{1}, el_number) where {F, B}
+function add_global_equations(iparent, ilocal_childs, iparallel_childs, iself_ref, fns_own_global::F, leafs, branches, ind_input, ::Val{B}, ::Val{1}, el_number, closure) where {F, B}
     @inline
     iself_ref[] += 1
     corrected_children = correct_children(fns_own_global, branches, iparallel_childs)
     children = (ilocal_childs..., corrected_children...)
-    return CompositeEquation(iparent, children, iself_ref[], fns_own_global, leafs, ind_input, Val(B), el_number)
+    return CompositeEquation(iparent, children, iself_ref[], fns_own_global, leafs, ind_input, Val(B), el_number, closure)
 end
 
 # Left-to-right, so each local equation takes the next number from iself_ref.
-@inline add_local_equations(iparent, ilocal_childs, iself_ref, fns_own_local::F1, fns_own_global::F2, leafs, ::Val{N}, el_number) where {N, F1, F2} =
+@inline add_local_equations(iparent, ilocal_childs, iself_ref, fns_own_local::F1, fns_own_global::F2, leafs, ::Val{N}, el_number, closure = nothing) where {N, F1, F2} =
     maptuple(fns_own_local) do fn_local
     iself_ref[] += 1
-    add_local_equation(iparent, ilocal_childs, iself_ref[], fn_local, fns_own_global, leafs, 0, Val(false), el_number)
+    add_local_equation(iparent, ilocal_childs, iself_ref[], fn_local, fns_own_global, leafs, 0, Val(false), el_number, closure)
 end
 
-add_local_equations(::Any, ::Any, ::Any, ::F, ::F, ::Any, ::Any, ::Any) where {F} = ()
+add_local_equations(::Any, ::Any, ::Any, ::F, ::F, ::Any, ::Any, ::Any, closure = nothing) where {F} = ()
 
-function add_local_equation(iparent, ilocal_childs, iself_ref, fns_own_local::F1, ::F2, leafs, num, ::Val{B}, el_number) where {F1 <: Function, F2 <: Function, B}
-    return CompositeEquation(iparent, ilocal_childs, iself_ref, fns_own_local, leafs, num, Val(B), el_number)
+function add_local_equation(iparent, ilocal_childs, iself_ref, fns_own_local::F1, ::F2, leafs, num, ::Val{B}, el_number, closure = nothing) where {F1 <: Function, F2 <: Function, B}
+    return CompositeEquation(iparent, ilocal_childs, iself_ref, fns_own_local, leafs, num, Val(B), el_number, closure)
 end
+
+# The local equations of a sub-branch (plastic multipliers) read the closure
+# unknown of the sub-branch; those of a block read none.
+@inline _local_closure(::SeriesModel, closure) = closure
+@inline _local_closure(::ParallelModel, closure) = nothing
 
 ## Exceptions
 # lambda has no children or parent equations
@@ -279,7 +333,7 @@ end
 #     CompositeEquation(0, (), iself_ref, fns_own_local, leafs, num, Val(true), el_number)
 # end
 
-add_local_equation(::Any, ::Any, ::Any, ::typeof(compute_lambda), ::typeof(compute_volumetric_strain_rate), ::Any, ::Any, ::Val{B}, ::Any) where {B} = ()
+add_local_equation(::Any, ::Any, ::Any, ::typeof(compute_lambda), ::typeof(compute_volumetric_strain_rate), ::Any, ::Any, ::Val{B}, ::Any, closure = nothing) where {B} = ()
 
 """
     generate_args_template(eqs)
@@ -299,6 +353,7 @@ plus all other differentiable values and nondifferentiable auxiliary fields.
 @generated function generate_args_template(eqs::NTuple{N, Any}, x::AbstractVector, others::NamedTuple) where {N}
     return quote
         args_template = generate_args_template(eqs)
+        _check_no_shadowed_unknowns(args_template, others)
         args = Base.@ntuple $N i -> begin
             @inline
             name = keys(args_template[i])
@@ -309,10 +364,27 @@ plus all other differentiable values and nondifferentiable auxiliary fields.
             diffs = Base.@ntuple $N j -> begin
                 Base.structdiff(args[j], args[i])
             end
-            merge(args[i], diffs...)
+            _with_secant_argument(merge(args[i], diffs...), eqs[i].closure, x)
         end
     end
 end
+
+# `merge(..., others)` above lets a field of `others` override an unknown of the
+# same name, which would silently replace that entry of `x` in every equation.
+@inline function _check_no_shadowed_unknowns(args_template, others::NamedTuple)
+    unknowns = superflatten(maptuple(keys, args_template))
+    for k in keys(others)
+        k in unknowns && _throw_shadowed_unknown(k)
+    end
+    return nothing
+end
+
+@noinline _throw_shadowed_unknown(k::Symbol) = throw(
+    ArgumentError(
+        "`others` has a field `$k`, but `$k` is an unknown of this model and is solved for. " *
+            "Remove `$k` from `others` and give its initial value in `args` (see `x_keys(c)`)."
+    )
+)
 
 """
     extract_local_kwargs(others, keys_hist, n)
@@ -341,6 +413,8 @@ end
     maptuple((v, k) -> _extract_local_kwargs(v, k, keys_hist, n), vals_args, keys_args)
 
 @inline _extract_local_kwargs(vals_args::Tuple, name, keys_hist, n) = ismember(name, keys_hist) ? vals_args[n] : vals_args[1]
+# An empty history field (e.g. `τ0 = ()` without springs) is passed through to elements that do not claim it.
+@inline _extract_local_kwargs(vals_args::Tuple{}, name, keys_hist, n) = ismember(name, keys_hist) ? vals_args[n] : vals_args
 
 @inline _extract_local_kwargs(vals_args, ::Any, ::Any, ::Any) = vals_args
 
@@ -398,7 +472,7 @@ element's own dissipation; the residual only needs their sum.
             keys_hist = history_kwargs(rheology[i])
             args_local = extract_local_kwargs(others, keys_hist, el_number[i])
             args_combined = merge(args, args_local)
-            fn(rheology[i], args_combined)
+            _evaluate_leaf(fn, rheology[i], args_combined)
         end
     end
 end
@@ -447,9 +521,14 @@ subtract_parent(residual::Number, x::SVector, eq::CompositeEquation, vars) = res
     compute_residual(c, x, vars, others)
 
 Evaluate the residual vector for composite model `c` at solver vector `x`.
-`vars` contains prescribed inputs such as strain-rate invariants; `others`
-contains nondifferentiable auxiliary fields such as `dt`, `τ0`, `P0`, or other
-history/state parameters.
+`vars` contains prescribed inputs: the strain rate `ε`, as a Voigt tuple or a
+scalar, and the volumetric strain rate `θ`. `others` contains nondifferentiable
+auxiliary fields such as `dt`, `τ0`, `P0`, or other history/state parameters.
+
+The global deviatoric equation of a `SeriesModel` is posed on the second
+invariant of `ε + H`, where `H` is the history tensor of
+[`effective_strain_rate_correction`](@ref); other composites use the invariant
+of `ε`.
 """
 function compute_residual(c, x::SVector{N, T}, vars, others) where {N, T}
 
@@ -460,42 +539,42 @@ function compute_residual(c, x::SVector{N, T}, vars, others) where {N, T}
     # evaluates the self-components of the residual
     residual = evaluate_state_functions(eqs, args_all, others)
     residual = add_children(residual, x, eqs)
-    residual = subtract_parent(residual, x, eqs, vars)
+    E = assembled_vars_strain_rate(c, eqs, x, vars, others)
+    residual = subtract_parent(residual, x, eqs, invariant_vars(vars, E))
+    residual = add_closure_residuals(residual, eqs, x, E, others)
 
     return SA[residual...]
 end
 
-# SeriesModel specialisation: subtracts the implicit elastic backstress correction
-# from the global equation residual. For non-elastic composites the fallback in
-# subtract_elastic_correction is a no-op, so there is no overhead.
-function compute_residual(c::SeriesModel, x::SVector{N, T}, vars, others) where {N, T}
+"""
+    assembled_vars_strain_rate(c, eqs, x, vars, others)
 
-    eqs = generate_equations(c)
-    @assert length(eqs) == length(x)
-    args_all = generate_args_template(eqs, x, others)
+The assembled strain rate `E = ε + H` of [`assembled_strain_rate`](@ref) for the
+prescribed `vars.ε`, or `nothing` when `vars` prescribes no deviatoric strain
+rate. `H` depends on `x` through the block viscosities, so this is part of the
+differentiated residual.
+"""
+@inline assembled_vars_strain_rate(c, eqs, x, vars::NamedTuple, others) =
+    hasfield(typeof(vars), :ε) ? assembled_strain_rate(c, eqs, x, vars.ε, others) : nothing
 
-    residual = evaluate_state_functions(eqs, args_all, others)
-    residual = add_children(residual, x, eqs)
-    residual = subtract_parent(residual, x, eqs, vars)
-    residual = subtract_elastic_correction(c, eqs, residual, x, others)
+"""
+    invariant_vars(vars, E)
 
-    return SA[residual...]
-end
+`vars` with the strain rate replaced by the scalar the global deviatoric
+equation subtracts: the invariant of the assembled strain rate `E`.
+"""
+@inline invariant_vars(vars::NamedTuple, ::Nothing) = vars
+@inline invariant_vars(vars::NamedTuple, E) = merge(vars, (; ε = differentiable_second_invariant(E)))
 
-# Subtract the implicit elastic correction from the first (global) residual entry.
-# The correction is a scalar function of x (through the branch strain rates), so
-# ForwardDiff differentiates through it automatically.
-# `residual` is annotated by length only: differentiating with respect to a
-# quantity that enters a single equation makes it heterogeneous (one Dual entry
-# among Float64s), which NTuple{N} would reject.
-@inline function subtract_elastic_correction(c::SeriesModel, eqs, residual::Tuple{Vararg{Any, N}}, x::SVector{N}, others) where {N}
-    iselastic(c) == Val(false) && return residual
-    cor = _implicit_elastic_correction(c, eqs, x, others)
-    return _subtract_first(residual, cor)
-end
+"""
+    assembled_strain_rate(c, eqs, x, ε, others)
 
-# Return a new NTuple with the first entry decreased by `cor`.
-@inline _subtract_first(r::Tuple{Vararg{Any, N}}, cor) where {N} = (r[1] - cor, Base.tail(r)...)
+The tensor `E = ε + H` whose invariant the global deviatoric equation solves
+for, with `H` the history tensor at solver vector `x`. Composites other than a
+`SeriesModel` carry no history correction, so `E = ε`.
+"""
+@inline assembled_strain_rate(c::SeriesModel, eqs, x, ε, others) = ε .+ _history_tensor(c, eqs, x, ε, others)
+@inline assembled_strain_rate(c, eqs, x, ε, others) = ε
 
 function compute_residual(c, x::SVector{N, T}, vars, others, ::Int, ::Int) where {N, T}
 
@@ -506,7 +585,7 @@ function compute_residual(c, x::SVector{N, T}, vars, others, ::Int, ::Int) where
     eq = first(eqs)
     residual = evaluate_state_function(eq, args_all, others)
     residual = add_children(residual, x, eq)
-    residual = subtract_parent(residual, x, eq, vars)
+    residual = subtract_parent(residual, x, eq, invariant_vars(vars, assembled_vars_strain_rate(c, eqs, x, vars, others)))
 
     return residual
 end

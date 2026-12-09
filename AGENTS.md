@@ -88,9 +88,6 @@ API coverage with `checkdocs = :exports`; document new exports accordingly.
 - Preserve numerical behavior during refactors. For bug fixes, add a focused
   regression and use analytical results where available. Exercise nested and
   sibling composite branches when modifying equation ordering or indexing.
-- Consult `SIMPLIFICATION_PLAN.md` when working on its refactoring phases;
-  it contains phase-specific constraints and verification requirements, not an
-  instruction to begin unrelated refactoring.
 
 ## Validation and change scope
 

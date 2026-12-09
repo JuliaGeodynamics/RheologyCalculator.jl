@@ -3,7 +3,7 @@ using Test, StaticArrays
 using RheologyCalculator.RheologyModels
 import RheologyCalculator: SeriesModel, ParallelModel, initial_guess_x,
     normalisation_x, solve, compute_residual, mynorm, _bt_line_search_result, jacobian,
-    backsolve, second_invariant_value, _direct_leaf_elastic_correction
+    backsolve, second_invariant_value
 
 @testset "line search convergence" begin
 
@@ -16,9 +16,7 @@ import RheologyCalculator: SeriesModel, ParallelModel, initial_guess_x,
     xnorm = normalisation_x(c, 1.0e6, second_invariant_2D(vars.ε))
     x0 = initial_guess_x(c, vars, (; τ = 2.0e3, λ = 0.0), others)
 
-    # `solve` iterates on the corrected invariant of ε
-    ε_corr = _direct_leaf_elastic_correction(c, vars.ε, others)
-    v = (; ε = second_invariant_value(vars.ε .+ ε_corr), θ = vars.θ)
+    v = vars
 
     @testset "the returned tuple is self-consistent" begin
         x = x0

@@ -26,6 +26,19 @@ import RheologyCalculator: second_invariant, second_invariant_value
         @test iszero(d)
     end
 
+    @testset "nested AD preserves the finite-zero convention" begin
+        # A zero primal can carry nonzero second partials after squaring.
+        for n in (3, 6)
+            H = ForwardDiff.hessian(v -> second_invariant(v...), zeros(n))
+            @test all(isfinite, H)
+            @test all(iszero, H)
+        end
+        d2 = ForwardDiff.derivative(
+            x -> ForwardDiff.derivative(y -> second_invariant(y, -y, zero(y)), x), 2.0
+        )
+        @test d2 ≈ 0.0 atol = 1.0e-12
+    end
+
     @testset "away from zero the derivative is untouched" begin
         # the 2D form reconstructs zz = -xx - yy
         g = ForwardDiff.gradient(v -> second_invariant(v[1], v[2], v[3]), [1.0, -1.0, 0.0])

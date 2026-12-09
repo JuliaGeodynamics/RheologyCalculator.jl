@@ -47,3 +47,29 @@ function type_stability_fixtures()
         ),
     )
 end
+
+# Power law in a parallel block that carries elastic history: closure unknowns,
+# their secant evaluation, the closure residuals, and the recovery of the spring
+# stresses from them.
+function closure_fixtures()
+    viscous = LinearViscosity(1.0e21)
+    viscous2 = LinearViscosity(5.0e20)
+    elasticinc = IncompressibleElasticity(1.0e10)
+    powerlaw = PowerLawViscosity(2.5e34, 3)
+    return (
+        (
+            "power law in a Kelvin-Voigt block",
+            SeriesModel(viscous, ParallelModel(powerlaw, elasticinc)),
+            (; ε = (1.0e-14, -1.0e-14, 5.0e-15)),
+            (; τ = 1.0e7),
+            (; dt = 1.0e10, τ0 = ((1.0e6, -2.0e6, 5.0e5),)),
+        ),
+        (
+            "power law in a Maxwell sub-branch",
+            SeriesModel(viscous, ParallelModel(viscous2, SeriesModel(powerlaw, elasticinc))),
+            (; ε = 1.0e-14),
+            (; τ = 1.0e7),
+            (; dt = 1.0e10, τ0 = (-3.0e6,)),
+        ),
+    )
+end

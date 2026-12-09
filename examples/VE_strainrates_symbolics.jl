@@ -1,6 +1,7 @@
 using Symbolics
 
 @variables εxx, εxz, G, τxx, τxz, η, τxx_o, τxz_o, Δt
+@variables εxx1, εxz1, εxx2, εxz2, η1, η2, G1, G2, τxx1_o, τxz1_o, τxx2_o, τxz2_o
 
 
 # Serial case:

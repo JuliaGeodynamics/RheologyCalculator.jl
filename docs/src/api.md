@@ -82,6 +82,7 @@ RheologyCalculator.compute_plastic_stress
 RheologyCalculator.compute_viscosity
 RheologyCalculator.compute_viscosity_series
 RheologyCalculator.compute_viscosity_parallel
+viscosity_depends_on_state
 ```
 
 ## Argument Helpers
@@ -110,6 +111,7 @@ RheologyCalculator.RheologyModels.zero_stress_tensor_2D
 RheologyCalculator.RheologyModels.zero_stress_tensor_3D
 RheologyCalculator.RheologyModels.stress_tensor_from_invariant_2D
 RheologyCalculator.RheologyModels.stress_tensor_from_invariant_3D
+RheologyCalculator.elastic_stress_history
 RheologyCalculator.RheologyModels.elastic_stress_history_2D
 RheologyCalculator.RheologyModels.elastic_stress_history_3D
 ```

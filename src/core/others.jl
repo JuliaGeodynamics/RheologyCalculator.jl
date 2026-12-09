@@ -46,3 +46,4 @@ _isvolumetric(c::AbstractCompositeModel) = _isvolumetric(c.leafs, c.branches)
 # would otherwise take the `inv` branch and produce `Inf` and `NaN` partials.
 @inline primal(x) = x
 @inline primal(x::ForwardDiff.Dual) = primal(ForwardDiff.value(x))
+@inline safe_sqrt(v) = iszero(primal(v)) ? zero(v) : sqrt(v)

@@ -2,7 +2,7 @@
 using Test, ForwardDiff, StaticArrays
 using RheologyCalculator.RheologyModels
 import RheologyCalculator: SeriesModel, initial_guess_x, normalisation_x, solve,
-    compute_residual, second_invariant_value, _direct_leaf_elastic_correction
+    compute_residual, second_invariant_value
 import RheologyCalculator.RheologyModels: DruckerPragerCap
 
 @testset "solve: warm start and the converged Jacobian" begin
@@ -33,9 +33,7 @@ import RheologyCalculator.RheologyModels: DruckerPragerCap
             x0 = initial_guess_x(c, vars, (;), others)
             sol = solve_with_jacobian(c, x0, vars, others; xnorm0 = xnorm)
 
-            # `solve` iterates on the corrected invariant of ε
-            ε_corr = _direct_leaf_elastic_correction(c, vars.ε, others)
-            v = (; ε = second_invariant_value(vars.ε .+ ε_corr), θ = vars.θ)
+            v = vars
             J = ForwardDiff.jacobian(y -> compute_residual(c, y, v, others), sol.x)
 
             @test sol.jacobian !== nothing

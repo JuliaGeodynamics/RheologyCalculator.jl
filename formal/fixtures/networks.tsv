@@ -1,0 +1,33 @@
+case	rate	stress	spring_stresses...
+Maxwell	7/10	28/25	28/25
+Maxwell	-7/10	0/1	0/1
+Maxwell	0/1	14/25	14/25
+Maxwell	1/100	71/125	71/125
+KV	7/10	112/55	49/55
+KV	-7/10	-84/55	21/55
+KV	0/1	14/55	7/11
+KV	1/100	7/25	16/25
+mixed	7/10	644/325	49/65
+mixed	-7/10	-504/325	21/65
+mixed	0/1	14/65	7/13
+mixed	1/100	391/1625	176/325
+Burgers	7/10	1816/1875	1816/1875	-314/1875
+Burgers	-7/10	-4/125	-4/125	-34/125
+Burgers	0/1	878/1875	878/1875	-412/1875
+Burgers	1/100	4457/9375	4457/9375	-2053/9375
+two_blocks	7/10	112/85	67/85	-8/85
+two_blocks	-7/10	-44604/39185	17139/39185	-14664/39185
+two_blocks	0/1	3514/39185	24013/39185	-9176/39185
+two_blocks	1/100	21007/195925	120556/195925	-45488/195925
+spring_and_subbranch	7/10	893/800	3587/3200	-3/640
+spring_and_subbranch	-7/10	-79/160	79/640	-79/128
+spring_and_subbranch	0/1	249/800	1991/3200	-199/640
+spring_and_subbranch	1/100	1291/4000	10069/16000	-981/3200
+two_springs_subbranch	7/10	1483/775	181/310	181/310
+two_springs_subbranch	-7/10	-1233/775	69/310	69/310
+two_springs_subbranch	0/1	5/31	25/62	25/62
+two_springs_subbranch	1/100	722/3875	629/1550	629/1550
+spring_free_nested	7/10	2114/1075
+spring_free_nested	-7/10	-2114/1075
+spring_free_nested	0/1	0/1
+spring_free_nested	1/100	151/5375

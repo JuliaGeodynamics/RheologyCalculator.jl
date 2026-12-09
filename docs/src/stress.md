@@ -199,11 +199,11 @@ julia> function loading(c, vars, xnorm, nsteps)
        end;
 
 julia> loading(cp, vars, xnorm, 25)
-(86598.8, 372)
+(86598.8, 287)
 ```
 
-The stress reaches the yield stress, but 25 steps take 372 Newton iterations,
-about 15 per step. Once the material yields, the estimate, which ignores the
+The stress reaches the yield stress, but 25 steps take 287 Newton iterations,
+about 11 per step. Once the material yields, the estimate, which ignores the
 plastic element, is far from the solution, while the solution of the previous
 step is close to the new one. [`solve`](@ref) accepts the [`RCSolution`](@ref)
 it returned as the starting point of the next solve, which reuses every entry,
@@ -224,11 +224,11 @@ julia> function loading_warm(c, vars, xnorm, nsteps)
        end;
 
 julia> loading_warm(cp, vars, xnorm, 25)
-(86598.8, 52)
+(86598.8, 63)
 ```
 
-The result is the same, but the warm-started loop needs 52 iterations instead of
-372, about two per step. The Burgers loop above can start each step from the
+The result is the same, but the warm-started loop needs 63 iterations instead of
+287, fewer than three per step. The Burgers loop above can start each step from the
 previous solution in the same way; being linear, it converges in one iteration
 per step from either start.
 

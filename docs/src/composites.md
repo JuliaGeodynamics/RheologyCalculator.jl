@@ -101,3 +101,50 @@ same solver-vector order.
 Solving a composite is covered in [Stress-time curve of a Burger's
 material](@ref); [`solve`](@ref) returns an [`RCSolution`](@ref) whose entries
 line up with the table above.
+
+## What can be composed
+
+Series and parallel models nest freely, with the following restrictions. A
+composite that breaks one of them throws an `ArgumentError` as soon as its
+equations are built, for example by [`initial_guess_x`](@ref) or
+[`solve`](@ref).
+
+**At most one plastic element per composite.** Every plastic element adds a
+multiplier `λ` to the solver vector, and the equations cannot tell two of them
+apart. To combine yield surfaces, use one element that already does, such as
+`DruckerPragerCap` (shear failure with a tensile cap).
+
+**Parallel blocks that hold a spring** carry elastic history from one time step
+to the next. The history enters the solve through the elastic strain-rate
+correction (see [Elastic strain-rate correction](@ref)), which is derived for
+this layout:
+
+- The block holds rheology elements and `SeriesModel` sub-branches, and each
+  sub-branch holds rheology elements only, with no further nesting.
+- A plastic element may not sit directly in the block. It may sit in a
+  sub-branch if it is a non-dilatant `DruckerPrager` (`ψ = 0`) with
+  `η_vp > 0`; a pressure-dependent one (`ϕ ≠ 0`) also needs the pressure `P`
+  in `others`. Other plastic laws belong in the outer `SeriesModel`.
+
+Parallel blocks without springs carry no history and are not restricted.
+
+Elements whose viscosity depends on the state, such as `PowerLawViscosity`, are
+evaluated at their physical strain rate or stress inside a block that carries
+history. This adds a closure unknown to the solver vector: `:εII_block` for an
+element placed directly in the block, `:τII_subbranch` for an element in a
+sub-branch (a sub-branch `DruckerPrager` counts as one).
+
+```jldoctest limits
+julia> η, G = LinearViscosity(1e20), IncompressibleElasticity(1e10);
+
+julia> x_keys(SeriesModel(η, ParallelModel(LinearViscosity(1e21), G)))
+(:τ, :ε)
+
+julia> x_keys(SeriesModel(η, ParallelModel(PowerLawViscosity(2.5e34, 3), G)))
+(:τ, :ε, :εII_block)
+
+julia> x_keys(SeriesModel(η, ParallelModel(LinearViscosity(1e21), SeriesModel(DruckerPrager(1e6, 30.0, 0.0, 1e19), G))))
+(:τ, :ε, :τII_subbranch, :τ, :λ)
+```
+
+[`inspect`](@ref) lists these closure equations alongside the others.

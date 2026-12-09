@@ -107,9 +107,14 @@ every entry and is usually the faster start. `vars`
 contains prescribed differentiable inputs such as `ε` and `θ`; `others`
 contains nondifferentiable auxiliary values such as `dt`, `τ0`, and `P0`.
 
-For tensor-valued strain rates, the solver applies
-`effective_strain_rate_correction` and solves in terms of the second invariant
-of the corrected effective strain-rate tensor.
+`vars.ε` is a Voigt tuple or a scalar. The global deviatoric equation is posed
+on the second invariant of `ε + H`, where `H` is the history tensor of
+[`effective_strain_rate_correction`](@ref), so non-coaxial and reversed
+backstresses enter with their orientation and sign. A scalar `ε` is signed.
+A `ParallelModel` block that carries elastic history and holds an element whose
+viscosity depends on the state (see [`viscosity_depends_on_state`](@ref)) adds
+closure unknowns to `x`, listed by [`x_keys`](@ref) as `:εII_block` and
+`:τII_subbranch`.
 
 # Keywords
 - `xnorm0`: normalization vector for residual norms. If `nothing`, ones are used.
@@ -139,19 +144,7 @@ iterate by more than a few ulps (Unit in the Last Place) for three consecutive i
 residual floor that cannot be represented by the selected numeric type from
 consuming the full `itermax` budget.
 """
-function solve(c::AbstractCompositeModel, x::SVector, vars0, others; xnorm0 = nothing, atol::Float64 = 1.0e-12, rtol::Float64 = 1.0e-12, stol::Float64 = 1.0e-8, itermax = 1.0e4, verbose::Bool = false, throw_on_failure::Bool = true)
-    # Pre-correct ONLY the direct elastic leafs of the outer composite
-    # (simple Maxwell backstress).  Tensor arithmetic is used here so that
-    # second_invariant(ε + τ0/(2G·dt)) is evaluated correctly even for
-    # non-coaxial ε/τ0 pairs.
-    # ParallelModel branch corrections are handled implicitly inside
-    # compute_residual via subtract_elastic_correction, so they must NOT be
-    # included here to avoid double-counting.
-    ε_corr = _direct_leaf_elastic_correction(c, vars0.ε, others)
-    εII = second_invariant_value(vars0.ε .+ ε_corr)
-    vars = merge(vars0, (; ε = εII))
-
-    # vars = merge((; ε = εII), vars0)
+function solve(c::AbstractCompositeModel, x::SVector, vars, others; xnorm0 = nothing, atol::Float64 = 1.0e-12, rtol::Float64 = 1.0e-12, stol::Float64 = 1.0e-8, itermax = 1.0e4, verbose::Bool = false, throw_on_failure::Bool = true)
     xnorm = correct_xnorm(x, xnorm0)
     # Initial residual and its Jacobian, fused: the loop below always runs at
     # least one iteration (`er` starts at `Inf`, not `er0`), so this Jacobian
@@ -164,7 +157,7 @@ function solve(c::AbstractCompositeModel, x::SVector, vars0, others; xnorm0 = no
     # value stored in the returned `RCSolution` is inferrable.
     er = oftype(er0, Inf)
 
-    nonneg = branch_strain_rate_mask(c)
+    nonneg = branch_strain_rate_mask(c, vars.ε)
 
     α = 1.0e0
     stagnant_iters = 0
@@ -208,12 +201,6 @@ function solve(c::AbstractCompositeModel, x::SVector, vars0, others; xnorm0 = no
 
         stagnated = stagnant_iters ≥ 3
         stagnated && break
-
-        # ε_corr = effective_strain_rate_correction(c, vars0.ε, others.τ0, others)
-        # ε_eff  = vars0.ε .+ ε_corr
-        # εII    = second_invariant_value(ε_eff)
-        # vars   = merge(vars0, (; ε = εII)) # this mames it type unstable; TODO
-
     end
     if verbose && it > 1
         println("Iterations: $it, Error: $er, α = $α")
@@ -248,12 +235,7 @@ the residual Jacobian.
 """
 function solve_with_jacobian(c::AbstractCompositeModel, x::SVector, vars0, others; kwargs...)
     sol = solve(c, x, vars0, others; kwargs...)
-    # Rebuild the corrected `vars` the iteration used, so the Jacobian is taken
-    # for the same system `solve` actually solved rather than the raw `vars0`.
-    ε_corr = _direct_leaf_elastic_correction(c, vars0.ε, others)
-    εII = second_invariant_value(vars0.ε .+ ε_corr)
-    vars = merge(vars0, (; ε = εII))
-    J = jacobian(c, sol.x, vars, others)
+    J = jacobian(c, sol.x, vars0, others)
 
     return RCSolution(sol.x, sol.iterations, sol.residual, J; sol.converged)
 end
@@ -393,12 +375,14 @@ end
     branch_strain_rate_mask(c::AbstractCompositeModel)
 
 Return an `SVector{N,Bool}` marking the entries of the solver vector of `c` that
-hold the strain rate of a parallel branch.
+hold the strain rate of a parallel branch, or a closure unknown of a parallel
+block that carries elastic history (the invariant of a physical block strain
+rate or sub-branch stress).
 
-These are second invariants and so non-negative, but the Newton iterate itself
-is not: at low imposed strain rate it overshoots below zero, where a power law's
-`ε^(1/n)` is undefined. The mask lets [`solve`](@ref) bound the step for exactly
-these entries. Stress and multiplier unknowns are left unbounded — their
+For a tensor strain rate these are second invariants and so non-negative, but
+the Newton iterate itself is not: at low imposed strain rate it overshoots below
+zero, where a power law's `ε^(1/n)` is undefined. The mask lets [`solve`](@ref)
+bound the step for exactly these entries. Stress and multiplier unknowns are left unbounded — their
 iterates are not the ones observed to leave the physical range, and bounding an
 entry that starts at zero would block the first step.
 """
@@ -407,12 +391,21 @@ function branch_strain_rate_mask(c::AbstractCompositeModel)
     return SA[branch_strain_rate_mask(eqs)...]
 end
 
+# A signed scalar strain rate makes the branch strain rates and the closure
+# unknowns signed too: after a load reversal they are physically negative, so no
+# entry is bounded.
+branch_strain_rate_mask(c::AbstractCompositeModel, ::Tuple) = branch_strain_rate_mask(c)
+branch_strain_rate_mask(c::AbstractCompositeModel, ::Number) = zero(branch_strain_rate_mask(c))
+
 @inline branch_strain_rate_mask(eqs::NTuple{N, CompositeEquation}) where {N} =
-    maptuple(eq -> _is_branch_strain_rate(eq.fn), eqs)
+    maptuple(eq -> _is_branch_strain_rate(eq.fn) | _is_closure_invariant(eq.fn), eqs)
 
 # The unknown of a `compute_stress` equation is a parallel branch's strain rate.
 @inline _is_branch_strain_rate(::F) where {F} = false
 @inline _is_branch_strain_rate(::typeof(compute_stress)) = true
+
+@inline _is_closure_invariant(::F) where {F} = false
+@inline _is_closure_invariant(::ClosureFunction) = true
 
 """
     bt_line_search(Δx, x, composite, vars, others, xnorm, rnorm; α=1.0, ρ=0.5, lstol=0.9, α_min=1.0e-8)

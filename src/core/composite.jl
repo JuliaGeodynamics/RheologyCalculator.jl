@@ -140,3 +140,18 @@ end
 # simplify working with it
 Base.getindex(c::SeriesModel, i::Int) = c.leafs[i]
 Base.getindex(c::ParallelModel, i::Int) = c.leafs[i]
+
+# Compile-time positions of the elastic sources inside a `ParallelModel` branch:
+# the elastic direct leafs, and per sub-branch the elastic leafs within it.
+# `leafs` and `subs` are the *types* seen by a @generated function.
+#
+# The order is the τ0 order for the branch: direct leafs first, then sub-branches
+# left to right, so the k-th source found here owns τ0[el_idx_start + k].
+function _elastic_source_positions(leafs::Type, subs::Type)
+    direct = findall(Ti -> Ti <: AbstractElasticity, collect(leafs.parameters))
+    per_sub = [
+        findall(Ti -> Ti <: AbstractElasticity, collect(subs.parameters[j].parameters[1].parameters))
+            for j in 1:length(subs.parameters)
+    ]
+    return direct, per_sub
+end

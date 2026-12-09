@@ -24,6 +24,7 @@ include("core/rheology_types.jl")
 export AbstractViscosity, AbstractPlasticity, AbstractCapPlasticity, AbstractElasticity
 
 include("core/state_functions.jl")
+export viscosity_depends_on_state
 
 include("core/composite.jl")
 export SeriesModel, ParallelModel
@@ -34,6 +35,7 @@ include("validation.jl")
 export validate
 
 include("equation_system/equations.jl")
+include("equation_system/closure_unknowns.jl")
 export generate_equations, compute_residual
 
 include("core/others.jl")

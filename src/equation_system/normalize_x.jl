@@ -27,11 +27,11 @@ end
 
 @inline _nonzero_scale(s) = (iszero(s) || !isfinite(s)) ? oneunit(s) : abs(s)
 
-for fn in (:compute_stress, :compute_pressure, :compute_lambda, :compute_lambda_parallel)
+for fn in (:compute_stress, :compute_pressure, :compute_lambda, :compute_lambda_parallel, :compute_subbranch_stress_invariant)
     @eval _normalize_x_value(::typeof($fn), char_stress, char_strainrate) = char_stress
 end
 
-for fn in (:compute_strain_rate, :compute_volumetric_strain_rate, :compute_plastic_strain_rate, :compute_volumetric_plastic_strain_rate)
+for fn in (:compute_strain_rate, :compute_volumetric_strain_rate, :compute_plastic_strain_rate, :compute_volumetric_plastic_strain_rate, :compute_block_strain_rate_invariant)
     @eval _normalize_x_value(::typeof($fn), char_stress, char_strainrate) = char_strainrate
 end
 

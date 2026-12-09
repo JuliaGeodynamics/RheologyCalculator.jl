@@ -16,6 +16,10 @@ updated after the solve with `update_Ω`, as in Herrendörfer et al. (2018).
 inside the solve. The two schemes give different results.
 `:implicit` is only available in a `ParallelModel`: in series the law gives the
 strain rate from the stress, and with an implicit state that has no closed form.
+With `:implicit` the stress is not monotone in the strain rate when the state is
+far above steady state: it falls with `ε` once `Vp dt / L` exceeds about `a / b`,
+even for `a > b`. A composite in which this element's strain rate is an unknown
+can then have several solutions.
 
 # Fields
 - `λ::T`    # fluid pressure ratio

@@ -48,8 +48,10 @@ DruckerPrager(args::Vararg{Any, 4}) = DruckerPrager(promote(args...)...)
 @inline parallel_state_functions(::DruckerPrager{T, false}) where {T} = (compute_stress, compute_pressure, compute_lambda_parallel, compute_plastic_strain_rate)
 @inline parallel_state_functions(::DruckerPrager{T, true}) where {T} = (compute_stress, compute_pressure, compute_lambda_parallel, compute_plastic_strain_rate, compute_volumetric_plastic_strain_rate)
 
+# `kwargs` is not forwarded: it can hold the strain-rate unknown `ε` of a parallel
+# block elsewhere in the model, which the parallel residual subtracts.
 @inline function compute_strain_rate(r::DruckerPrager; τ = 0, λ = 0, P = 0, kwargs...)
-    ε_pl = compute_plastic_strain_rate(r::DruckerPrager; τ_pl = τ, λ = λ, P_pl = P, kwargs...)
+    ε_pl = compute_plastic_strain_rate(r::DruckerPrager; τ_pl = τ, λ = λ, P_pl = P)
     return ε_pl / 2
 end
 
@@ -76,14 +78,20 @@ end
 @inline _parallel_pressure(::DruckerPrager{T, true}, P, P_pl) where {T} = P_pl
 
 # special plastic helper functions
+# `abs(τ)` makes yielding symmetric in the sign of a scalar stress; for tensors τ
+# is the nonnegative second invariant.
+@inline _yield_function(r::DruckerPrager, τ, P) = abs(τ) - P * r.sinϕ - r.C * r.cosϕ
+# The yield function, zero below the yield band (see `_isyielding`).
 function compute_F(r::DruckerPrager, τ, P)
-    F = (τ - P * r.sinϕ - r.C * r.cosϕ)
-    return F * (F > -1.0e-8)
+    F = _yield_function(r, τ, P)
+    return F * _isyielding((t, p) -> _yield_function(r, t, p), τ, P)
 end
-compute_Q(r::DruckerPrager, τ, P) = τ - P * r.sinψ
+compute_Q(r::DruckerPrager, τ, P) = abs(τ) - P * r.sinψ
 
+# Plastic flow follows the sign of τ (∂Q/∂τ); `τ = 0` takes `+λ` so the
+# derivative with respect to λ never vanishes.
 @inline function compute_plastic_strain_rate(r::DruckerPrager; τ_pl = 0, λ = 0, P_pl = 0, ε = 0, kwargs...)
-    return λ - ε
+    return ifelse(τ_pl < 0, -λ, λ) - ε
 end
 
 # The parallel counterpart of `compute_volumetric_strain_rate`: every element of a
@@ -96,3 +104,28 @@ end
 @inline compute_pressure(r::DruckerPrager; P_pl = 0, kwargs...) = P_pl
 
 @inline compute_viscosity(r::DruckerPrager; kwargs...) = Inf
+
+# In a sub-branch of a block that carries elastic history, a non-dilatant
+# element enters the block coefficients through its Duvaut-Lions strain rate,
+# λ/2 = F/(2 η_vp), at the physical sub-branch stress.
+@inline _supports_history_subbranch(::Type{<:DruckerPrager{T, false}}) where {T} = true
+
+@inline function _duvaut_lions_strain_rate(r::DruckerPrager, τ, args)
+    iszero(r.η_vp) && _throw_rate_independent_history()
+    P = hasfield(typeof(args), :P) ? args.P : (iszero(r.sinϕ) ? zero(τ) : _throw_history_pressure())
+    return compute_F(r, τ, P) / (2 * r.η_vp)
+end
+
+@noinline _throw_rate_independent_history() = throw(
+    ArgumentError(
+        "a DruckerPrager element in a sub-branch of a ParallelModel that carries elastic " *
+            "history needs η_vp > 0"
+    )
+)
+
+@noinline _throw_history_pressure() = throw(
+    ArgumentError(
+        "a pressure-dependent DruckerPrager element in a sub-branch of a ParallelModel that " *
+            "carries elastic history needs the pressure `P` in `others`"
+    )
+)

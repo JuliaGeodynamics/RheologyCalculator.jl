@@ -1,0 +1,9 @@
+self|law	parent|rate	children|dilation	residual|stress	root|pressure	A_deviatoric	A_volumetric
+law	7/10	-3/10	518/1395	327/850	279/148	-85/24
+1	0	2,4	-157/210	518/1395
+2	1	3	2/7	259/1395
+3	2		2/21	518/1395
+4	1		41/21	14/279
+5	0	6	349/630	327/850
+6	5	7	-74/35	-3/170
+7	6		-101/126	217/425

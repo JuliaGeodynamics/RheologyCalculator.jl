@@ -11,6 +11,7 @@ compute_viscosity(::SimplificationTestRheology; kwargs...) = 3.0
 # 0.0, so a branch containing only this and a spring has no stiffness once `dt`
 # is absent.
 struct NoViscosityRheology <: AbstractRheology end
+RheologyCalculator.viscosity_depends_on_state(::NoViscosityRheology) = false
 
 @testset "simplification-plan regressions" begin
     @test compute_viscosity_series(SimplificationTestRheology()) == 3.0
@@ -41,12 +42,68 @@ struct NoViscosityRheology <: AbstractRheology end
     # without `dt` makes the spring's G*dt vanish, and the branch's only other
     # element contributes nothing.
     c_no_stiffness = SeriesModel(LinearViscosity(1.0e22), ParallelModel(elastic, NoViscosityRheology()))
-    @test_throws ArgumentError effective_strain_rate_correction(
+    @test_throws "must supply a nonzero `dt`" effective_strain_rate_correction(
         c_no_stiffness, 1.0e-14, (2.0e6,), (; P0 = (0.0,))
+    )
+    # Without the trait declaration the viscosity is taken as state-dependent,
+    # and the history tensor then needs the solver vector.
+    c_state_dependent = SeriesModel(LinearViscosity(1.0e22), ParallelModel(elastic, PowerLawViscosity(1.0e20, 3)))
+    @test_throws "with the solver vector `x`" effective_strain_rate_correction(
+        c_state_dependent, 1.0e-14, (2.0e6,), (; dt = 1.0e10)
     )
     @test effective_strain_rate_correction(
         c_no_stiffness, 1.0e-14, (2.0e6,), (; dt = 1.0e10, P0 = (0.0,))
     ) ≈ 2.0e6 / (2 * 1.0e10 * 1.0e10)
+
+    # Sub-branches of a parallel block that carries elastic history may hold
+    # rheology elements only; a nested composite, elastic or not, would be left
+    # out of the block's effective viscosity.
+    nested_msg = "Sub-branches of such a ParallelModel may contain rheology elements only"
+    c_nested_viscous = SeriesModel(
+        viscous, ParallelModel(viscous, SeriesModel(viscous, elastic, ParallelModel(viscous, viscous)))
+    )
+    @test_throws nested_msg effective_strain_rate_correction(c_nested_viscous, (1.0e-14, -1.0e-14, 0.0), ((0.0, 0.0, 0.0),), (; dt = 1.0e10))
+    c_nested_elastic = SeriesModel(
+        viscous, ParallelModel(viscous, SeriesModel(viscous, ParallelModel(viscous, elastic)))
+    )
+    @test_throws nested_msg effective_strain_rate_correction(c_nested_elastic, (1.0e-14, -1.0e-14, 0.0), ((0.0, 0.0, 0.0),), (; dt = 1.0e10))
+    # A plastic element directly in a block that carries elastic history would
+    # yield on the shifted stress; so would a plastic element in a sub-branch
+    # without a Duvaut-Lions rate. Both throw. A rate-independent or
+    # pressure-dependent Drucker-Prager element of a sub-branch needs η_vp > 0
+    # and `P`.
+    plastic_el = DruckerPrager(5.0e6, 0.0, 0.0, 1.0e18)
+    vars_pl = (; ε = (1.0e-14, -1.0e-14, 0.0), θ = 0.0)
+    others_pl = (; dt = 1.0e10, τ0 = ((0.0, 0.0, 0.0),), P = 0.0)
+    for (c_pl, msg) in (
+            (SeriesModel(viscous, ParallelModel(plastic_el, viscous, elastic)), "the plastic element DruckerPrager sits directly in a ParallelModel"),
+            (SeriesModel(viscous, ParallelModel(viscous, SeriesModel(DruckerPrager(5.0e6, 30.0, 10.0, 1.0e18), elastic))), "only a non-dilatant DruckerPrager is"),
+            (SeriesModel(viscous, ParallelModel(viscous, SeriesModel(DruckerPrager(5.0e6, 0.0, 0.0, 0.0), elastic))), "needs η_vp > 0"),
+        )
+        x_pl = initial_guess_x(c_pl, vars_pl, (; τ = 1.0e7), others_pl)
+        @test_throws msg compute_residual(c_pl, x_pl, vars_pl, others_pl)
+    end
+    c_pl = SeriesModel(viscous, ParallelModel(viscous, SeriesModel(DruckerPrager(5.0e6, 30.0, 0.0, 1.0e18), elastic)))
+    others_noP = (; dt = 1.0e10, τ0 = ((0.0, 0.0, 0.0),))
+    x_pl = initial_guess_x(c_pl, vars_pl, (; τ = 1.0e7), others_noP)
+    @test_throws "needs the pressure `P` in `others`" compute_residual(c_pl, x_pl, vars_pl, others_noP)
+    @test all(isfinite, compute_residual(c_pl, x_pl, vars_pl, others_pl))
+    # A block without elastic history takes no correction and is not restricted.
+    c_nested_no_history = SeriesModel(
+        elastic, ParallelModel(viscous, SeriesModel(viscous, ParallelModel(viscous, viscous)))
+    )
+    @test all(
+        isapprox.(
+            effective_strain_rate_correction(c_nested_no_history, (1.0e-14, -1.0e-14, 0.0), ((2.0e6, -2.0e6, 0.0),), (; dt = 1.0e10)),
+            (2.0e6, -2.0e6, 0.0) ./ (2 * 1.0e10 * 1.0e10)
+        )
+    )
+
+    @test viscosity_depends_on_state(SimplificationTestRheology())
+    @test viscosity_depends_on_state(PowerLawViscosity(1.0e20, 3))
+    for r in (viscous, elastic, Elasticity(1.0e10, 3.0e10), BulkElasticity(3.0e10), BulkViscosity(1.0e20))
+        @test !viscosity_depends_on_state(r)
+    end
 
     # A history field must carry one entry per element claiming it; an element
     # index past the end is a malformed `others`, not a value to be guessed.
